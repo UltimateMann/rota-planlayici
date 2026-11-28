@@ -68,7 +68,7 @@ select.secim { border: 1px solid var(--cizgi2); background: var(--yuzey); paddin
 main { padding: 14px 18px 18px; }
 .gorunum { display: none; }
 .gorunum.aktif { display: block; }
-#v-bugun.aktif { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 14px; height: calc(100vh - 86px); min-height: 620px; }
+#v-bugun.aktif { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 14px; height: calc(100vh - 86px); min-height: 620px; }
 .kart { background: var(--yuzey); border: 1px solid var(--cizgi); border-radius: var(--r); box-shadow: var(--golge); }
 
 /* ---------- harita ---------- */
