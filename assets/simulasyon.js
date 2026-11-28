@@ -145,6 +145,7 @@
     const L = Math.max(1, top.litre);
     const kpi = Object.assign({}, top, {
       km1000: top.km / L * 1000, yakit1000: top.yakit / L * 1000, co21000: top.co2 / L * 1000, tlL: top.maliyet / L,
+      tasmaTL: top.tasmaL * (P.tasmaBedel ?? 18), tlLTasma: (top.maliyet + top.tasmaL * (P.tasmaBedel ?? 18)) / L,
       doluluk: top.sefer ? top.litre / (top.sefer * P.tankerL) : 0,
       gereksizOran: top.durak ? top.gereksiz / top.durak : 0,
       zamanindaOran: top.esikSabah ? top.zamaninda / top.esikSabah : 1,

@@ -46,6 +46,7 @@
     { k: 'riskTol', ad: 'Taşma riski toleransı', bi: '%', min: 1, max: 30, adim: 1, kay: 'bu sürüm (tahmin)' },
     { k: 'yanEsik', ad: 'Yan tank zorunlu eşiği', bi: '%', min: 50, max: 95, adim: 5, kay: 'bu sürüm (tahmin)' },
     { k: 'yagDeger', ad: 'Atık yağın değeri', bi: '₺/L', min: 5, max: 40, adim: 1, kay: 'prototip varsayımı (tahmin)' },
+    { k: 'tasmaBedel', ad: 'Taşan yağın bedeli (değerlendirme)', bi: '₺/L', min: 0, max: 200, adim: 1, kay: 'en az yağın değeri; çevre zararı eklenebilir (tahmin)' },
     { k: 'kabulPay', ad: 'Kabul payı → λ', bi: '%', min: 3, max: 40, adim: 1, kay: 'prototip', lam: true },
     { k: 'minSefer', ad: 'Zorunlu yoksa en az tanker doluluğu', bi: '%', min: 30, max: 95, adim: 5, kay: 'form' },
     { k: 'minAday', ad: 'Aday olmak için en az doluluk', bi: '%', min: 10, max: 60, adim: 5, kay: 'form' },
@@ -428,6 +429,8 @@
       { ad: 'Araç-km / 1.000 L', a: 'km1000', d: 1, b: 'km', hedef: '≥ %10 azalma · eşiğe ≥ %30', fark: true, ok: f => f.ort <= -0.1 && fk('km1000', 'esik').ort <= -0.3, yarim: f => f.ort < 0 },
       { ad: 'CO₂ / 1.000 L', a: 'co21000', d: 1, b: 'kg', hedef: '≥ %10 azalma · eşiğe ≥ %30', fark: true, ok: f => f.ort <= -0.1 && fk('co21000', 'esik').ort <= -0.3, yarim: f => f.ort < 0 },
       { ad: 'Birim maliyet', a: 'tlL', d: 2, b: '₺/L', hedef: '≥ %15 azalma', fark: true, ok: f => f.ort <= -0.15, yarim: f => f.ort < 0 },
+      { ad: 'Birim maliyet, taşan yağ dahil', a: 'tlLTasma', d: 2, b: '₺/L', hedef: 'takvimden düşük', fark: true, ok: f => f.ort < 0 },
+      { ad: 'Taşan yağ (kayıp)', a: 'tasmaL', d: 0, b: 'L' },
       { ad: 'Gereksiz ziyaret (< %30 dolu)', a: 'gereksizOran', yz: true, hedef: '≤ %5', ok: () => ort('akilli', 'gereksizOran') <= 0.05 },
       { ad: 'Taşma (olay, dönem)', a: 'tasmaOlay', d: 2, b: '', hedef: '0', ok: () => ort('akilli', 'tasmaOlay') === 0, yarim: () => ort('akilli', 'tasmaOlay') < ort('takvim', 'tasmaOlay') },
       { ad: 'Zamanında toplama (≥ %85 → aynı gün)', a: 'zamanindaOran', yz: true, hedef: '≥ %95', ok: () => ort('akilli', 'zamanindaOran') >= 0.95 },
@@ -445,7 +448,7 @@
       const t = r.hedef ? `${tik(r.ok(r.fark ? fk(r.a) : null), r.yarim && r.yarim(r.fark ? fk(r.a) : null))} <span class="soluk" style="font-size:12px">${r.hedef}</span>` : '';
       h += `<tr><td>${r.ad}</td>${pol.map(p => `<td class="s" ${p.k === 'akilli' ? 'style="font-weight:650"' : ''}>${hucre(p.k)}</td>`).join('')}<td class="s">${f}</td><td>${t}</td></tr>`;
     }
-    h += `</tbody></table><div class="aciklama-notu">Hedefler formdaki "ölçülebilir başarı göstergeleri"; oranlar sabit takvime göre. Eşik yöntemine göre: motorin/1.000 L ${isaretli(fk('yakit1000', 'esik').ort, 1)}, km/1.000 L ${isaretli(fk('km1000', 'esik').ort, 1)}.</div>`;
+    h += `</tbody></table><div class="aciklama-notu">Hedefler formdaki "ölçülebilir başarı göstergeleri"; oranlar sabit takvime göre. Eşik yöntemine göre: motorin/1.000 L ${isaretli(fk('yakit1000', 'esik').ort, 1)}, km/1.000 L ${isaretli(fk('km1000', 'esik').ort, 1)}. "Taşan yağ dahil" birim maliyette taşan her litre ${fmt(A.sim.P.tasmaBedel ?? 18, 0)} ₺ kayıp sayılır (Ayarlar › Taşan yağın bedeli; varsayılan = yağın değeri).</div>`;
     $('#simTablo').innerHTML = h;
     // özet kartlar
     const fy = fk('yakit1000'), fkm = fk('km1000'), fe = fk('yakit1000', 'esik');

@@ -69,6 +69,7 @@
     yanDurakDk: 3,      // yan tank boşaltma ek süresi (dk)
     depoDk: 20,         // sefer sonunda depoda boşaltma (dk)
     yagDeger: 18,       // atık yağın değeri (₺/L, prototip varsayımı)
+    tasmaBedel: 18,     // taşan her litrenin bedeli (₺/L): en az yağın değeri kadar kayıp; çevre zararı eklenebilir (yalnız değerlendirmede)
     kabulPay: 10,       // toplama maliyeti yağ değerinin en çok %'si → λ
     azamiGun: 14,       // azami bekleme (gün, tahmin; prototipte 7)
     esik: 85,           // bu doluluktan sonra zorunlu (%)
