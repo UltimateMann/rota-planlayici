@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rota Planlayıcı v2</title>
+<meta name="description" content="Akıllı Bitkisel Atık Yağ Toplama ve Dinamik Rota Optimizasyon Sistemi · karar ve rota motoru (YTÜ Çok Disiplinli Proje, Grup 2)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Crect width='34' height='34' rx='9' fill='%231f3864'/%3E%3Cpath d='M17 6c-4 5.5-7 9-7 13a7 7 0 0 0 14 0c0-4-3-7.5-7-13z' fill='%23f5d27a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/stil.css?v=2.0.8">
+</head>
+<body>
+<header class="ust">
+  <div class="marka">
+    <svg width="36" height="36" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#1f3864"/><path d="M17 5.5c-4 5.5-7.2 9-7.2 13.2a7.2 7.2 0 0 0 14.4 0c0-4.2-3.2-7.7-7.2-13.2z" fill="#f5d27a"/><path d="M13.6 19.5a3.6 3.6 0 0 0 3.4 3.4" fill="none" stroke="#c9921a" stroke-width="1.6" stroke-linecap="round"/><path d="M5 29.2c4-2.6 7.5.8 11.6-1.4s4.8-5 11.8-4.2" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="1.4 3.2"/></svg>
+    <div><div class="ad">Rota Planlayıcı<em>v2</em></div><small>Akıllı Bitkisel Atık Yağ Toplama · Grup 2</small></div>
+  </div>
+  <nav class="sekmeler" id="sekmeler">
+    <button data-g="bugun" class="aktif">Bugün</button>
+    <button data-g="algoritma">Algoritmalar</button>
+    <button data-g="sim">30 gün</button>
+    <button data-g="model">Model</button>
+  </nav>
+  <div class="eylem">
+    <select class="secim" id="senaryo" title="Senaryo"></select>
+    <button class="dugme" id="ayarAc" title="Senaryo ayarları"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span class="metinli">Ayarlar</span></button>
+    <button class="dugme birincil" id="sunumBtn" title="Sunum modu (S)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg><span class="metinli">Sunum</span></button>
+    <button class="dugme" id="sifirlaBtn" title="Programı ilk açıldığı hâline döndür (ayarlar, tema, günler, senaryo)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg><span class="metinli">Sıfırla</span></button>
+    <button class="dugme" id="temaBtn" title="Açık / koyu tema"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></button>
+  </div>
+</header>
+
+<main>
+  <!-- ============ BUGÜN ============ -->
+  <section class="gorunum aktif" id="v-bugun">
+    <div class="kart harita-alan" id="haritaKart">
+      <div class="harita-ust">
+        <div class="tarih-cip"><span id="tarih">–</span><small id="gunNo"></small></div>
+        <div class="lejant">
+          <span><i style="background:#1baf7a"></i>&lt; %50</span><span><i style="background:#eda100"></i>%50–85</span><span><i style="background:#e34948"></i>≥ %85</span>
+          <span><i style="background:#e34948;border-radius:50%;width:12px;height:12px;display:inline-grid;place-items:center;color:#fff;font-size:9px;font-weight:800;font-style:normal">!</i>zorunlu</span>
+          <span><i style="background:#6250d6;border-radius:2px;width:7px;height:11px"></i>yan tank</span>
+        </div>
+        <div class="sag">
+          <button class="dugme kucuk" id="oynatBtn" title="Tanker turunu oynat"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Turu oynat</button>
+          <button class="dugme kucuk" id="uygulaBtn" title="Planı uygula ve sonraki güne geç">Planı uygula →</button>
+          <button class="dugme kucuk" id="ilerleBtn" title="Toplamadan bir gün ilerle">+1 gün</button>
+        </div>
+      </div>
+      <div class="harita-kap">
+        <svg id="harita" role="img" aria-label="Temsili şehir haritası, toplama noktaları ve rotalar"></svg>
+        <div class="harita-not">Temsili şehir · 14 × 9 km · çevrimdışı</div>
+        <div class="olcek"><i style="width:50px"></i>500 m</div>
+        <div class="kart tanker-hud" id="hud">
+          <div class="baslik"><b id="hudBaslik">Sefer 1</b><span id="hudDurak">Depo</span></div>
+          <div class="yuk-cubuk"><div id="hudYuk" style="width:0"></div><span id="hudYukM">0 / 2.000 L</span></div>
+          <div class="sayaclar"><div><b id="hudKm">0,0</b>km</div><div><b id="hudYakit">0,0</b>L motorin</div><div><b id="hudCo2">0</b>kg CO₂</div></div>
+        </div>
+      </div>
+    </div>
+    <aside class="panel" id="panel">
+      <div class="kart karar" id="kararKart"></div>
+      <div class="kart" id="kpiKart"><div class="kpi-izgara" id="kpiler"></div></div>
+      <div class="kart" id="seferKart"></div>
+      <div class="kart" id="kiyasKart"></div>
+      <div class="kart" id="listeKart"></div>
+    </aside>
+    <div class="kart detay" id="detay"></div>
+  </section>
+
+  <!-- ============ ALGORİTMALAR ============ -->
+  <section class="gorunum" id="v-algoritma">
+    <div class="ic">
+      <div class="sayfa-bas">
+        <div><h1>Aynı sabah, dört yöntem</h1><p>Bugünkü noktalar dört yöntemle çözülür. Amaç: sefer maliyeti − toplanan yağın değeri (zorunlu noktalar dışarıda kalamaz). Maliyet, tankerin her bacaktaki yüküne bağlı yakıtı içerir.</p></div>
+        <div class="kontroller"><button class="dugme" id="algoYenile">Yeniden çöz</button></div>
+      </div>
+      <div class="kart p tablo-kap" id="algoTablo"></div>
+      <div class="izgara-2" style="margin-top:14px">
+        <div class="kart p"><div class="bolum-bas"><h3>En iyi çözüme fark</h3><small>amaç farkı, ₺ (düşük iyi)</small></div><svg class="grafik" id="algoCubuk"></svg><div class="aciklama-notu" id="algoNot"></div></div>
+        <div class="kart p"><div class="bolum-bas"><h3>ALNS nasıl ilerliyor?</h3><small>yinelemeye göre amaç (₺)</small></div><svg class="grafik" id="alnsGrafik"></svg>
+          <div class="grafik-lejant"><span><i style="background:var(--gri-cubuk)"></i>Kabul edilen çözüm</span><span><i style="background:var(--mavi)"></i>En iyi çözüm</span></div></div>
+      </div>
+      <div class="izgara-2" style="margin-top:14px">
+        <div class="kart p"><div class="bolum-bas"><h3>Operatör ağırlıkları</h3><small>uyarlamalı: işe yarayan daha sık seçilir</small></div><svg class="grafik" id="opGrafik"></svg></div>
+        <div class="kart p"><div class="bolum-bas"><h3>En kısa sıra mı, en az yakıtlı sıra mı?</h3><small id="siraAlt">en uzun sefer</small></div>
+          <div id="siraKiyas" class="tablo-kap"></div><svg id="miniHarita" style="width:100%;height:260px;display:block;border-radius:10px;margin-top:8px"></svg>
+          <div class="grafik-lejant"><span><i style="background:var(--mor)"></i>En kısa sıra (yalnız mesafe)</span><span><i style="background:var(--mavi)"></i>En az yakıt (yüke bağlı)</span></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 30 GÜN ============ -->
+  <section class="gorunum" id="v-sim">
+    <div class="ic">
+      <div class="sayfa-bas">
+        <div><h1>30 günlük simülasyon</h1><p>Üç işletme yöntemi aynı rastgele dolum dizisiyle (ortak rastgele sayılar) karşılaştırılır. Üçünde de rota aynı kalitede kurulur; fark yalnız <b>ne zaman ve nereye</b> gidileceği kararından gelir. Pazar servis yok; ilk 7 gün ısınma, sonuçlara katılmaz.</p></div>
+      </div>
+      <div class="kart p kontroller" style="margin-bottom:14px">
+        <label>Süre <span class="parcali" id="simGun"><button data-v="14">14 gün</button><button data-v="30" class="aktif">30 gün</button><button data-v="60">60 gün</button></span></label>
+        <label>Sabit takvim <span class="parcali" id="simBolge"><button data-v="2">2 bölge</button><button data-v="3" class="aktif">3 bölge</button><button data-v="6">6 bölge</button></span></label>
+        <label>Monte Carlo <span class="parcali" id="simTekrar"><button data-v="1">1 ay</button><button data-v="12">12 ay</button><button data-v="30" class="aktif">30 ay</button></span></label>
+        <label><input type="checkbox" id="simSoguk"> Soğuk başlangıç (dolum hızı bilinmiyor)</label>
+        <label><input type="checkbox" id="simIleri"> İleri bakış (deneysel)</label>
+        <button class="dugme birincil" id="simKos">Simülasyonu çalıştır</button>
+        <div class="ilerleme"><div id="simIlerleme"></div></div>
+      </div>
+      <div class="ozet-kartlar" id="simOzet"></div>
+      <div class="kart p tablo-kap"><div class="bolum-bas"><h3>Formdaki başarı göstergeleri</h3><small id="simTabloAlt"></small></div><div id="simTablo"></div></div>
+      <div class="izgara-2" style="margin-top:14px">
+        <div class="kart p"><div class="bolum-bas"><h3>Kümülatif motorin (ilk rastgele ay)</h3><small>L · CO₂ = motorin × 2,68 kg/L</small></div><svg class="grafik" id="simYakit"></svg><div class="grafik-lejant" id="simLejant"></div></div>
+        <div class="kart p"><div class="bolum-bas"><h3>Birim maliyet</h3><small>₺/L · çizgi: Monte Carlo P10–P90</small></div><svg class="grafik" id="simTL"></svg>
+          <div class="aciklama-notu" id="simTLNot">Birim maliyet = (motorin + işçilik) ÷ toplanan yağ. Akıllı yöntem daha az ama daha dolu sefer yaptığı için hem yakıt hem işçilik payı düşer.</div></div>
+      </div>
+      <div class="kart p" style="margin-top:14px"><div class="bolum-bas"><h3>Sefer takvimi</h3><small>renk koyuluğu = tanker doluluğu · sayı = o günkü sefer · gri = pazar</small></div><div id="simSerit"></div></div>
+      <div class="kart p" style="margin-top:14px">
+        <div class="bolum-bas"><h3>Duyarlılık analizi</h3><small>Akıllı yöntem · her değer için 8 rastgele ay</small></div>
+        <div class="kontroller" style="margin-bottom:8px">
+          <select class="secim" id="duyParam"></select>
+          <button class="dugme" id="duyKos">Çalıştır</button>
+          <div class="ilerleme"><div id="duyIlerleme"></div></div>
+        </div>
+        <div class="izgara-3">
+          <div><div class="bolum-bas"><h3 style="font-size:13px">km / 1.000 L</h3></div><svg class="grafik" id="duyKm"></svg></div>
+          <div><div class="bolum-bas"><h3 style="font-size:13px">Birim maliyet (₺/L)</h3></div><svg class="grafik" id="duyTL"></svg></div>
+          <div><div class="bolum-bas"><h3 style="font-size:13px">Tanker doluluğu (%) · taşma (olay)</h3></div><svg class="grafik" id="duyDol"></svg></div>
+        </div>
+        <div class="aciklama-notu" id="duyNot">Formdaki Ar-Ge maddesi: "Eşiklerin (λ, %85, %60, azami gün) en iyi değeri — Monte Carlo ileri simülasyon, duyarlılık".</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ MODEL ============ -->
+  <section class="gorunum model" id="v-model">
+    <div class="ic">
+      <div class="sayfa-bas"><div><h1>Model ve varsayımlar</h1><p>Programın her sabah verdiği kararın adımları, kullandığı formüller ve parametreler. Sayılar formdaki (B5 Yöntem) değerlerle aynıdır; (tahmin) olanlar pilotta ölçülecek.</p></div></div>
+      <div class="kart p">
+        <div class="bolum-bas"><h3>Her sabah 06.00: karar akışı</h3></div>
+        <div class="akis">
+          <div class="adim"><i>1</i><b>Ölçüm</b><span>Kapak modülü doğrulanmış yağı ve yan tankı bildirir</span></div>
+          <div class="adim"><i>2</i><b>Dolum tahmini</b><span>Nokta başına L/gün ± belirsizlik, haftanın günü profili</span></div>
+          <div class="adim"><i>3</i><b>Sınıflama</b><span>Zorunlu · aday · boş (taşma olasılığıyla)</span></div>
+          <div class="adim"><i>4</i><b>Seçim ve seferler</b><span>Ödüllü rotalama: ALNS (başlangıç: açgözlü / Clarke-Wright)</span></div>
+          <div class="adim"><i>5</i><b>Durak sırası</b><span>Held-Karp (≤ 12 durak, kesin); fazlasında 2-opt + Or-opt</span></div>
+          <div class="adim"><i>6</i><b>Git / bekle</b><span>Bekle ise ilk uygun gün (Monte Carlo)</span></div>
+        </div>
+      </div>
+      <div class="izgara-2" style="margin-top:14px">
+        <div class="kart p">
+          <h3>Yakıt, maliyet ve CO₂ (kirlilik-rotalama)</h3>
+          <div class="formul">F = Σ d<sub>ij</sub> · f₀ · (1 + α · Q<sub>ij</sub> / Q<sub>maks</sub>)</div>
+          <div class="formul">Maliyet = F · c<sub>motorin</sub> + (t<sub>sürüş</sub> + n<sub>durak</sub> · t<sub>durak</sub> + t<sub>depo</sub>) · c<sub>işçilik</sub> ,&nbsp;&nbsp; CO₂ = F · 2,68 kg/L</div>
+          <p>Tanker doldukça ağırlaşır: aynı noktaları farklı sırayla gezmek farklı yakıt harcatır. Held-Karp bu yüke bağlı maliyetle çalıştığı için bulunan sıra en kısa değil, <b>en az yakıtlı</b> sıradır.</p>
+        </div>
+        <div class="kart p">
+          <h3>Belirsiz dolum ve taşma riski</h3>
+          <div class="formul">P(taşma, h gün) = 1 − Φ( (K − s − μ·Σf<sub>gün</sub>) / (σ·√h) )</div>
+          <p>K kapasite, s bugünkü seviye, μ ve σ noktanın günlük dolum ortalaması ve standart sapması (sensör verisinden üstel ağırlıklı ortalamayla öğrenilir), f haftanın günü çarpanı. Yarın servis yoksa (cumartesi) h = 2 gün. Olasılık risk toleransını (%10) aşarsa nokta zorunlu olur.</p>
+        </div>
+      </div>
+      <div class="izgara-2" style="margin-top:14px">
+        <div class="kart p">
+          <h3>Hangi aday noktaya uğranır?</h3>
+          <div class="formul">değer<sub>i</sub> = λ · w<sub>i</sub> · q<sub>i</sub> ,&nbsp;&nbsp; w<sub>i</sub> = 1 + (w<sub>maks</sub> − 1) · max(0, 1 − T<sub>i</sub> / H)</div>
+          <p>λ = yağ değeri × kabul payı (18 ₺/L × %10 = 1,8 ₺/L), q<sub>i</sub> toplanacak litre, T<sub>i</sub> noktanın %85 eşiğine kalan günü, H = 7 gün, w<sub>maks</sub> = 4. Yakında dolacak nokta bugün yol üstündeyse alınır; böylece birkaç gün sonra ayrı bir sefer gerekmez. w<sub>maks</sub> ve H, 30 günlük Monte Carlo duyarlılık analiziyle seçildi.</p>
+          <p><b>Sefer kararı:</b> zorunlu nokta varsa sefere çıkılır. Yoksa tanker ≥ %60 doluyor ve litre başına maliyet ≤ λ ise çıkılır; değilse beklenir ve ileriye doğru simülasyonla ilk uygun gün bulunur.</p>
+        </div>
+        <div class="kart p">
+          <h3>ALNS: uyarlamalı büyük komşuluk araması</h3>
+          <p>Çözümün bir kısmı yıkılır, sonra yeniden kurulur; yeni çözüm benzetimli tavlama kuralıyla kabul edilir. İşe yarayan operatörlerin seçilme ağırlığı artar.</p>
+          <ul>
+            <li><b>Yıkım:</b> rastgele çıkar · en kötüyü çıkar · ilişkili (yakın) noktaları çıkar · bütün seferi çıkar</li>
+            <li><b>Onarım:</b> açgözlü ekle · pişmanlık-2 ekle (en iyi ile ikinci en iyi yer arasındaki farkı en büyük olan önce)</li>
+            <li><b>Kabul:</b> T₀ = %5 kötü çözümü 0,5 olasılıkla kabul; geometrik soğuma</li>
+            <li>Ekleme maliyeti yüke bağlı modelde O(1) hesaplanır (ön toplamlarla). 20 noktada 600 yineleme ≈ 5 ms; 50 noktada bütün plan ≈ 16 ms (form G8: 50 noktada &lt; 10 s).</li>
+            <li>100 rastgele sabahta ALNS her seferinde en iyi çözümü buldu; açgözlü ekleme 71, Clarke-Wright 53 sabahta ona eşit kaldı.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="izgara-2" style="margin-top:14px">
+        <div class="kart p">
+          <h3>Yan tank (uygunsuz sıvı)</h3>
+          <p>Kapak modülü uygunsuz dökümü üç yollu vanayla yan tanka yönlendirir. Yan tank (20 L, tahmin) uygunsuz döküm olaylarıyla dolar (olay başına 1–4 L; ev noktalarında daha sık). Yan tank %80'i geçerse ya da bir sonraki fırsattan önce dolma olasılığı yüksekse nokta zorunlu olur; toplayıcı aynı seferde boşaltır (+3 dk). Tankerde ayrı bir bölme (200 L, tahmin) varsayılır; ağırlığı yakıta katılır.</p>
+        </div>
+        <div class="kart p">
+          <h3>Sınırlamalar</h3>
+          <ul>
+            <li>Şehir temsilîdir; gerçek yol ağı (OpenStreetMap) form çıktısı Ç4'te.</li>
+            <li>Yakıt modeli yükle doğrusal; eğim, trafik ve sürüş tarzı yok (pilotta CAN/OBD ile kalibre edilecek).</li>
+            <li>Tek tanker, tek vardiya; dolum dağılımları ve yan tank olayları varsayımdır.</li>
+            <li>Sensör ölçümü doğru kabul edildi (formdaki hedef ±%5).</li>
+          </ul>
+        </div>
+      </div>
+      <div class="kart p" style="margin-top:14px"><div class="bolum-bas"><h3>Parametreler</h3><small>Ayarlar'dan değiştirilebilir</small></div><div class="tablo-kap" id="paramTablo"></div></div>
+      <div class="kart p" style="margin-top:14px">
+        <h3>Kaynaklar</h3>
+        <ol class="kaynak">
+          <li>Bektaş, T., &amp; Laporte, G. (2011). The pollution-routing problem. <i>Transportation Research Part B</i>, 45(8), 1232–1250.</li>
+          <li>Clarke, G., &amp; Wright, J. W. (1964). Scheduling of vehicles from a central depot to a number of delivery points. <i>Operations Research</i>, 12(4), 568–581.</li>
+          <li>Croes, G. A. (1958). A method for solving traveling-salesman problems. <i>Operations Research</i>, 6(6), 791–812.</li>
+          <li>Dijkstra, E. W. (1959). A note on two problems in connexion with graphs. <i>Numerische Mathematik</i>, 1, 269–271.</li>
+          <li>Gillett, B. E., &amp; Miller, L. R. (1974). A heuristic algorithm for the vehicle-dispatch problem. <i>Operations Research</i>, 22(2), 340–349.</li>
+          <li>Held, M., &amp; Karp, R. M. (1962). A dynamic programming approach to sequencing problems. <i>J. SIAM</i>, 10(1), 196–210.</li>
+          <li>IPCC (2006). <i>Guidelines for National Greenhouse Gas Inventories</i>, Vol. 2, Ch. 3: Mobile Combustion.</li>
+          <li>Kirkpatrick, S., Gelatt, C. D., &amp; Vecchi, M. P. (1983). Optimization by simulated annealing. <i>Science</i>, 220(4598), 671–680.</li>
+          <li>Mes, M., Schutten, M., &amp; Pérez Rivera, A. (2014). Inventory routing for dynamic waste collection. <i>Waste Management</i>, 34(9), 1564–1576.</li>
+          <li>Or, I. (1976). <i>Traveling salesman-type combinatorial problems and their relation to the logistics of regional blood banking</i> (Doktora tezi). Northwestern University.</li>
+          <li>Ropke, S., &amp; Pisinger, D. (2006). An adaptive large neighborhood search heuristic for the pickup and delivery problem with time windows. <i>Transportation Science</i>, 40(4), 455–472.</li>
+          <li>Shaw, P. (1998). Using constraint programming and local search methods to solve vehicle routing problems. <i>CP-98</i>, LNCS 1520, 417–431.</li>
+        </ol>
+        <p class="aciklama-notu">İlk prototip: alperaygor.github.io/atik-toplama. Bu sürümün kodu sıfırdan yazıldı; prototipteki algoritma fikirleri (zorunlu nokta kuralları, açısal tarama, Held-Karp, yüke bağlı yakıt) temel alındı.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ayar çekmecesi -->
+<div class="perde" id="perde"></div>
+<aside class="cekmece" id="cekmece" aria-label="Senaryo ayarları">
+  <div class="bas"><h2>Senaryo ayarları</h2><div style="display:flex;gap:6px"><button class="dugme kucuk" id="ayarSifirla">Varsayılan</button><button class="dugme kucuk" id="ayarKapat">Kapat</button></div></div>
+  <div class="govde" id="ayarGovde"></div>
+</aside>
+
+<!-- sunum modu -->
+<div class="sunum-alt" id="sunum">
+  <div class="adim-no" id="sunumNo"></div>
+  <div class="metin" id="sunumMetin"></div>
+  <div class="alt-metin" id="sunumAlt"></div>
+  <div class="alt-s"><div class="noktalar" id="sunumNoktalar"></div><span style="flex:1"></span><button id="sunumGeri">◀</button><button id="sunumDur">❚❚</button><button id="sunumIleri">▶</button><button id="sunumKapat">✕</button></div>
+  <div class="sure"><div id="sunumSure"></div></div>
+</div>
+
+<script src="assets/motor.js?v=2.0.8"></script>
+<script src="assets/sehir.js?v=2.0.8"></script>
+<script src="assets/simulasyon.js?v=2.0.8"></script>
+<script src="assets/grafik.js?v=2.0.8"></script>
+<script src="assets/harita.js?v=2.0.8"></script>
+<script src="assets/uygulama.js?v=2.0.8"></script>
+</body>
+</html>
