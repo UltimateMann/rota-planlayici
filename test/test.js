@@ -43,6 +43,12 @@ for (const k of ['ornek', 'sakin', 'yogun', 'cumartesi']) {
   sina(`${k}: zorunlu noktaların hepsi rotada, kapasite aşılmıyor`, (pl.karar === 'bekle' || pl.karar === 'yok' || pl.zor.every(i => ic.has(i))) && kapOk, `karar ${pl.karar}, ${pl.ozet.sefer} sefer, ${pl.ozet.durak} durak, ${pl.sureMs.toFixed(0)} ms`);
 }
 
+{ // v2.2 tasarımı: her noktada 200 L bidon, yan tank yok, azami bekleme 90 gün; ultrasonik ölçüm ↔ hacim tutarlı
+  const temiz = taban.every(t => t.kap === 200 && !('yanKap' in t) && !('yanSeviye' in t));
+  const geri = [0, 37.5, 134, 200].every(V => Math.abs(S.mesafedenHacim(S.hacimdenMesafe(V)) - V) < 1e-9) && Math.abs(S.BIDON.alan / 1000 - 2.5) < 1e-12;
+  sina('Tasarım: 200 L bidon, yan tank yok, d ↔ V tutarlı (1 cm = 2,5 L), azami bekleme 90 gün', temiz && geri && P.azamiGun === 90 && !('yanEsik' in P) && !('bolmeL' in P));
+}
+
 console.log('\n— 2. Örnek gün (formdaki tek gün karşılaştırmasının karşılığı)');
 {
   const d = durumOf('ornek'), pl = M.gunlukPlan(d, P, { iter: 600 }), c = pl.c;
@@ -53,7 +59,7 @@ console.log('\n— 2. Örnek gün (formdaki tek gün karşılaştırmasının ka
     klasik: { durak: kl.durak, sefer: kl.sefer, km: kl.km, yakit: kl.yakit, litre: kl.litre, tlL: kl.tlL },
     km1000: b(o.km, o.litre) / b(kl.km, kl.litre) - 1, yakit1000: b(o.yakit, o.litre) / b(kl.yakit, kl.litre) - 1, tlL: o.tlL / kl.tlL - 1
   };
-  console.log(`  sistem ${o.durak} durak/${o.sefer} sefer ${o.km.toFixed(1)} km ${o.yakit.toFixed(1)} L ${o.litre.toFixed(0)} L yağ | klasik ${kl.durak}/${kl.sefer} ${kl.km.toFixed(1)} km ${kl.yakit.toFixed(1)} L ${kl.litre.toFixed(0)} L`);
+  console.log(`  sistem ${o.durak} durak/${o.sefer} sefer ${o.km.toFixed(1)} km ${o.yakit.toFixed(1)} L ${o.litre.toFixed(0)} L sıvı | klasik ${kl.durak}/${kl.sefer} ${kl.km.toFixed(1)} km ${kl.yakit.toFixed(1)} L ${kl.litre.toFixed(0)} L`);
   console.log(`  1.000 L başına: km ${yz(sonuc.ornekGun.km1000)}, motorin/CO₂ ${yz(sonuc.ornekGun.yakit1000)}, ₺/L ${yz(sonuc.ornekGun.tlL)}`);
   const yog = durumOf('yogun'), py = M.gunlukPlan(yog, P, { iter: 600 }), ky = M.ozetle(M.cozKlasik(py.c, yog.konum), py.c);
   sonuc.yogunGun = { km1000: (py.ozet.km / py.ozet.litre) / (ky.km / ky.litre) - 1, yakit1000: (py.ozet.yakit / py.ozet.litre) / (ky.yakit / ky.litre) - 1 };
@@ -113,7 +119,7 @@ for (const [cs, ps] of [[2026, 7], [77, 11], [5, 3]]) {
 
 console.log('\n— 6. Duyarlılık (akıllı, 12 ay)');
 sonuc.duyarlilik = {};
-for (const [k, vs] of [['aciliyetMax', [2, 4]], ['azamiGun', [7, 14]]]) {
+for (const [k, vs] of [['aciliyetMax', [2, 4]], ['azamiGun', [14, 30, 90]]]) {
   sonuc.duyarlilik[k] = {};
   for (const v of vs) {
     const it = Sim.monteCarlo(sehir, taban, Object.assign({}, P, { [k]: v }), { gun: 30, tekrar: 12, politikalar: ['akilli'] });
