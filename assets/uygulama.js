@@ -16,8 +16,11 @@
   /* ---------- kalıcı tercihler (yalnız bu tarayıcıda) ---------- */
   const SAK = 'rotaPlanlayici.v2';
   const oku = () => { try { return JSON.parse(localStorage.getItem(SAK) || '{}') || {}; } catch (e) { return {}; } };
-  const kaydet = () => { try { localStorage.setItem(SAK, JSON.stringify({ P: A.P, K: A.K, tema: A.tema })); } catch (e) { /* gizli pencere */ } };
+  const SURUM = '2.2';
+  const kaydet = () => { try { localStorage.setItem(SAK, JSON.stringify({ surum: SURUM, P: A.P, K: A.K, tema: A.tema })); } catch (e) { /* gizli pencere */ } };
   const kay = oku();
+  // 2.2 öncesi kayıtlar: azami bekleme 14 → 90 gün oldu, yan tank ayarları kalktı; eski değerler yeni varsayılanı ezmesin
+  if (kay.P && kay.surum !== SURUM) for (const k of ['azamiGun', 'yanEsik', 'bolmeL', 'yanDurakDk']) delete kay.P[k];
 
   const A = {
     P: Object.assign({}, M.VARSAYILAN, kay.P || {}),
@@ -42,11 +45,10 @@
     { k: 'durakDk', ad: 'Durak başına pompalama', bi: 'dk', min: 3, max: 20, adim: 1, kay: 'prototip' },
     { b: 'Karar kuralları' },
     { k: 'esik', ad: 'Zorunlu doluluk eşiği', bi: '%', min: 60, max: 95, adim: 1, kay: 'form' },
-    { k: 'azamiGun', ad: 'Azami bekleme', bi: 'gün', min: 5, max: 30, adim: 1, kay: 'tahmin (prototipte 7)' },
+    { k: 'azamiGun', ad: 'Azami bekleme', bi: 'gün', min: 7, max: 180, adim: 1, kay: 'ekip kararı: 90 gün (eski kural 7–10 gün)' },
     { k: 'riskTol', ad: 'Taşma riski toleransı', bi: '%', min: 1, max: 30, adim: 1, kay: 'bu sürüm (tahmin)' },
-    { k: 'yanEsik', ad: 'Yan tank zorunlu eşiği', bi: '%', min: 50, max: 95, adim: 5, kay: 'bu sürüm (tahmin)' },
     { k: 'yagDeger', ad: 'Atık yağın değeri', bi: '₺/L', min: 5, max: 40, adim: 1, kay: 'prototip varsayımı (tahmin)' },
-    { k: 'tasmaBedel', ad: 'Taşan yağın bedeli (değerlendirme)', bi: '₺/L', min: 0, max: 200, adim: 1, kay: 'en az yağın değeri; çevre zararı eklenebilir (tahmin)' },
+    { k: 'tasmaBedel', ad: 'Taşan sıvının bedeli (değerlendirme)', bi: '₺/L', min: 0, max: 200, adim: 1, kay: 'en az yağın değeri; çevre zararı eklenebilir (tahmin)' },
     { k: 'kabulPay', ad: 'Kabul payı → λ', bi: '%', min: 3, max: 40, adim: 1, kay: 'prototip', lam: true },
     { k: 'minSefer', ad: 'Zorunlu yoksa en az tanker doluluğu', bi: '%', min: 30, max: 95, adim: 5, kay: 'form' },
     { k: 'minAday', ad: 'Aday olmak için en az doluluk', bi: '%', min: 10, max: 60, adim: 5, kay: 'form' },
@@ -111,7 +113,7 @@
     const yer = new Map(); pl.seferler.forEach((s, t) => s.rota.forEach((i, p) => yer.set(i, { t, p })));
     return A.d.noktalar.map((t, k) => {
       const i = k + 1, s = pl.sinif[k], y = yer.get(i);
-      return { i, ad: t.ad, dol: t.seviye / t.kap, yanDol: (t.yanSeviye || 0) / t.yanKap,
+      return { i, ad: t.ad, dol: t.seviye / t.kap, sensor: t.modul ? t.modul.durum : 'normal',
         durum: s.tur === 'zorunlu' ? 'zorunlu' : (y && git) ? 'rota' : 'bekle', sefer: (y && git) ? y.t : -1, sira: (y && git) ? y.p + 1 : 0,
         ozet: pl.aciklama[k].durum + (pl.aciklama[k].satirlar[0] ? ' · ' + pl.aciklama[k].satirlar[0] : '') };
     });
@@ -133,19 +135,20 @@
 
   function kararCiz() {
     const pl = A.plan, o = pl.ozet, P = A.P;
-    const say = { dolu: 0, risk: 0, gun: 0, yan: 0 };
+    const say = { dolu: 0, risk: 0, gun: 0 };
     pl.sinif.forEach(s => { if (s.tur === 'zorunlu') new Set(s.neden.map(n => n.k)).forEach(k => say[k]++); });
     const ekon = pl.aciklama.filter(a => a.tur === 'aday' && a.rotada).length;
     let baslik, alt, ek = '';
     if (pl.karar === 'zorunlu') { baslik = 'Sefere çık'; alt = `${pl.zor.length} zorunlu nokta var; yol üstündeki ${ekon} ekonomik nokta da alınır.`; }
     else if (pl.karar === 'git') { baslik = 'Sefere çık'; alt = pl.neden.length ? pl.neden.join(' · ') : `Zorunlu nokta yok ama sefer ekonomik: tanker ${yuzde(o.doluluk)}, ${fmt(o.tlL, 2)} ₺/L ≤ λ = ${fmt(pl.lam, 2)} ₺/L.`; }
     else if (pl.karar === 'bekle') { baslik = 'Bugün bekle'; alt = pl.neden.join(' · '); }
-    else { baslik = 'Toplanacak yağ yok'; alt = 'Bütün noktalar boş ya da çok az dolu.'; }
+    else { baslik = 'Toplanacak sıvı yok'; alt = 'Bütün noktalar boş ya da çok az dolu.'; }
     const roz = [];
     if (say.dolu) roz.push(`<span class="rozet k">${say.dolu} dolu (≥ %${P.esik})</span>`);
     if (say.risk) roz.push(`<span class="rozet k">${say.risk} taşma riski</span>`);
-    if (say.gun) roz.push(`<span class="rozet s">${say.gun} azami bekleme</span>`);
-    if (say.yan) roz.push(`<span class="rozet mor">${say.yan} yan tank</span>`);
+    if (say.gun) roz.push(`<span class="rozet s">${say.gun} azami bekleme (${P.azamiGun} gün)</span>`);
+    const uyari = A.d.noktalar.filter(t => t.modul && t.modul.durum !== 'normal').length;
+    if (uyari) roz.push(`<span class="rozet s" title="Kapak modülü: sensör arızası ya da düşük batarya">⚠ ${uyari} kapak uyarısı</span>`);
     if (gidiyor() && ekon) roz.push(`<span class="rozet m">${ekon} ekonomik</span>`);
     if (gidiyor() && o.saat > P.vardiya) roz.push(`<span class="rozet s">⚠ vardiya ${fmt(o.saat, 1)} sa &gt; ${P.vardiya} sa</span>`);
     if (A.tahmin && A.tahmin.beklenen) {
@@ -176,7 +179,7 @@
       { e: 'Motorin', d: fmt(o.yakit, 1), b: 'L', a: `${b1000(o.yakit)} L / 1.000 L` },
       { e: 'CO₂', d: fmt(o.co2, 0), b: 'kg', a: `motorin × ${fmt(P.ef, 2)}` },
       { e: 'Maliyet', d: fmt(o.maliyet, 0), b: '₺', a: `yakıt payı ${o.maliyet ? yuzde(o.yakitTL / o.maliyet) : '–'}`, t: `yakıt ${fmt(o.yakitTL, 0)} ₺ + işçilik ${fmt(o.iscilikTL, 0)} ₺` },
-      { e: 'Toplanan yağ', d: fmt(o.litre, 0), b: 'L', a: `tanker ${yuzde(o.doluluk)}`, t: o.yanLitre > 0.5 ? `yan tanklardan ${fmt(o.yanLitre, 0)} L uygunsuz sıvı da alınır` : '' },
+      { e: 'Toplanan sıvı', d: fmt(o.litre, 0), b: 'L', a: `tanker ${yuzde(o.doluluk)}`, t: 'Ultrasonik sensör toplam sıvıyı ölçer (yağ + su); yağ-su ayrımı geri kazanım tesisinde. Tanker kapasitesi toplam sıvıya göre hesaplanır.' },
       { e: 'Birim maliyet', d: var_ ? fmt(o.tlL, 2) : '–', b: '₺/L', a: `λ ${fmt(A.plan.lam, 2)} · ${fmt(o.saat, 1)} sa`, t: `λ: kabul edilebilir toplama maliyeti; süre ${fmt(o.saat, 1)} saat (vardiya ${P.vardiya} sa)` }
     ];
     $('#kpiler').innerHTML = (gidiyor() ? '' : `<div style="grid-column:1/-1;font-size:12px;color:var(--soluk);margin-bottom:-2px">Bugün gidilseydi (öneri değil)</div>`) +
@@ -203,7 +206,7 @@
     const o = A.plan.ozet, k = A.klasik, gid = gidiyor();
     let h = `<div class="bolum-bas"><h3>Bugün herkese uğrasaydık</h3><small>klasik: ${k.durak} durak, ${k.sefer} sefer</small></div>`;
     if (!gid || !o.litre) {
-      h += `<div style="font-size:13.5px">Bugün sefer yok. Klasik yöntem bugün <b>${fmt(k.km, 1)} km</b> yol, <b>${fmt(k.yakit, 1)} L</b> motorin ve <b>${fmt(k.maliyet, 0)} ₺</b> harcayıp ${fmt(k.litre, 0)} L yağ toplardı (${fmt(k.tlL, 2)} ₺/L).</div>`;
+      h += `<div style="font-size:13.5px">Bugün sefer yok. Klasik yöntem bugün <b>${fmt(k.km, 1)} km</b> yol, <b>${fmt(k.yakit, 1)} L</b> motorin ve <b>${fmt(k.maliyet, 0)} ₺</b> harcayıp ${fmt(k.litre, 0)} L sıvı toplardı (${fmt(k.tlL, 2)} ₺/L).</div>`;
     } else {
       const sat = [
         ['km / 1.000 L', o.km / o.litre * 1000, k.km / k.litre * 1000, 1],
@@ -217,7 +220,7 @@
       }
       h += `<div class="grafik-lejant"><span><i style="background:var(--mavi)"></i>Sistem: ${o.durak} durak, ${fmt(o.litre, 0)} L</span><span><i style="background:var(--gri-cubuk)"></i>Klasik: ${k.durak} durak, ${fmt(k.litre, 0)} L</span></div>`;
     }
-    h += `<div class="aciklama-notu">Tek günlük karşılaştırma (ilk prototipteki örnek gün gibi). Klasik yöntem bugün daha çok yağ toplar ama ertesi gün yine her noktaya gider; adil karşılaştırma <a href="#" id="simeGit">30 gün</a> sekmesinde.</div>`;
+    h += `<div class="aciklama-notu">Tek günlük karşılaştırma (ilk prototipteki örnek gün gibi). Klasik yöntem bugün daha çok sıvı toplar ama ertesi gün yine her noktaya gider; adil karşılaştırma <a href="#" id="simeGit">30 gün</a> sekmesinde.</div>`;
     $('#kiyasKart').innerHTML = h;
     const g = $('#simeGit'); if (g) g.addEventListener('click', e => { e.preventDefault(); gorunum('sim'); });
   }
@@ -235,7 +238,7 @@
         const a = pl.aciklama[v.i - 1];
         h += `<div class="nsat ${A.secili === v.i ? 'secili' : ''}" data-i="${v.i}"><div class="no" style="box-shadow:inset 0 0 0 2.5px ${H.dolRenk(v.dol)}">${v.i}</div>
           <div style="min-width:0"><div class="ad">${v.ad}</div><div class="ned">${a.satirlar.join(' · ')}</div></div>
-          <div><div class="mini-dol"><div style="width:${Math.max(2, v.dol * 100)}%;background:${H.dolRenk(v.dol)}"></div></div><div class="yz">${yuzde(v.dol)}${v.yanDol >= 0.5 ? ` · <span style="color:var(--mor)">yan ${yuzde(v.yanDol)}</span>` : ''}</div></div></div>`;
+          <div><div class="mini-dol"><div style="width:${Math.max(2, v.dol * 100)}%;background:${H.dolRenk(v.dol)}"></div></div><div class="yz">${v.sensor !== 'normal' ? '<span style="color:var(--sari)" title="kapak uyarısı">⚠</span> ' : ''}${yuzde(v.dol)}</div></div></div>`;
       }
       h += '</div>';
     }
@@ -249,17 +252,22 @@
   function detayCiz(i) {
     const t = A.d.noktalar[i - 1], g = goz()[i - 1], s = A.plan.sinif[i - 1], a = A.plan.aciklama[i - 1];
     const yel = M.dolumYelpazesi(g, A.d.dow, { gun: 14, n: 500, tohum: 11 * i });
-    const dol = t.seviye / t.kap, yd = (t.yanSeviye || 0) / t.yanKap;
+    const dol = t.seviye / t.kap, B = S.BIDON, md = t.modul || { durum: 'normal', batarya: 80, rsrp: -95, olcumDk: 10 };
+    const dOlc = S.hacimdenMesafe(t.seviye), hOlc = B.H - dOlc;
+    const saat = new Date(2000, 0, 1, 6, -md.olcumDk), hh = String(saat.getHours()).padStart(2, '0') + '.' + String(saat.getMinutes()).padStart(2, '0');
+    const sinyal = md.rsrp >= -95 ? 'iyi' : md.rsrp >= -105 ? 'orta' : 'zayıf';
     const rozet = s.tur === 'zorunlu' ? '<span class="rozet k">Zorunlu</span>' : a.rotada && gidiyor() ? '<span class="rozet m">Rotada</span>' : '<span class="rozet">Bekliyor</span>';
-    const yer = a.rotada ? `<li>${gidiyor() ? '' : '(Sefer ertelendi) '}Sefer ${a.sefer + 1}, ${a.sira}. durak; ${fmt(t.seviye, 0)} L alınır${yd > 0.02 ? `, yan tank (${fmt(t.yanSeviye, 1)} L) boşaltılır` : ''}.</li>` : '';
+    const yer = a.rotada ? `<li>${gidiyor() ? '' : '(Sefer ertelendi) '}Sefer ${a.sefer + 1}, ${a.sira}. durak; ${fmt(t.seviye, 0)} L alınır.</li>` : '';
     const prof = t.profil[A.d.dow];
     $('#detay').innerHTML = `<button class="kapat" aria-label="Kapat">✕</button>
       <div class="soluk" style="font-size:12px">Nokta ${i} · ${t.mahalle} · ${t.tipAd}</div>
-      <h2>${t.ad}</h2>${rozet} <span class="rozet">son boşaltma ${t.gun} gün önce</span>
+      <h2>${t.ad}</h2>${rozet} <span class="rozet">son boşaltma ${t.gun} gün önce</span>${md.durum !== 'normal' ? ` <span class="rozet s">⚠ ${md.durum === 'uyari' ? 'sensör uyarısı' : 'düşük batarya'}</span>` : ''}
       <div class="gostergeler">
-        <div class="gosterge"><div class="e">Ana bidon (doğrulanmış yağ)</div><div class="d say">${yuzde(dol)}</div><div class="soluk" style="font-size:12px">${fmt(t.seviye, 0)} / ${fmt(t.kap)} L</div><div class="bar"><div style="width:${dol * 100}%;background:${H.dolRenk(dol)}"></div></div></div>
-        <div class="gosterge"><div class="e">Yan tank (uygunsuz sıvı)</div><div class="d say">${yuzde(yd)}</div><div class="soluk" style="font-size:12px">${fmt(t.yanSeviye, 1)} / ${fmt(t.yanKap)} L</div><div class="bar"><div style="width:${yd * 100}%;background:${yd >= A.P.yanEsik / 100 ? '#e34948' : '#6250d6'}"></div></div></div>
+        <div class="gosterge"><div class="e">Bidon doluluğu (toplam sıvı)</div><div class="d say">${yuzde(dol)}</div><div class="soluk" style="font-size:12px">${fmt(t.seviye, 0)} / ${fmt(t.kap)} L${dol >= A.P.esik / 100 ? ' · kritik doluluk bildirimi gönderildi' : ''}</div><div class="bar"><div style="width:${dol * 100}%;background:${H.dolRenk(dol)}"></div></div></div>
+        <div class="gosterge"><div class="e">Ultrasonik ölçüm</div><div class="d say">${fmt(dOlc, 1)}<small style="font-size:13px;font-weight:600"> cm</small></div><div class="soluk" style="font-size:12px">h = ${fmt(B.H)} − ${fmt(dOlc, 1)} = ${fmt(hOlc, 1)} cm → ${fmt(t.seviye, 0)} L</div></div>
       </div>
+      <div class="modul-satir"><span title="Batarya">🔋 <b class="${md.batarya < 15 ? 'kotu' : ''}">%${md.batarya}</b></span><span title="NB-IoT sinyali (RSRP)">📶 <b>${md.rsrp} dBm</b> <span class="soluk">${sinyal}</span></span><span title="Son ölçüm (30 dakikada bir)">🕒 <b>${hh}</b></span><a href="#kapak" class="kapak-git">Kapak modülü →</a></div>
+      ${md.not ? `<div class="aciklama-notu" style="margin-top:6px;color:var(--murekkep2)">⚠ ${md.not}.</div>` : ''}
       <div class="bolum-bas"><h3>Neden?</h3><small>${a.durum}</small></div>
       <ul class="neden-liste">${a.satirlar.map(x => `<li>${x}</li>`).join('')}${yer}</ul>
       <div class="bolum-bas" style="margin-top:14px"><h3>Dolum tahmini</h3><small>Monte Carlo, 500 olası gelecek</small></div>
@@ -294,7 +302,7 @@
         durak: (i, o) => {
           yaz(o); $('#hudDurak').textContent = `${i} · ${A.d.noktalar[i - 1].ad}`;
           const g = A.h.g.nokta.querySelector(`[data-i="${i}"]`);
-          if (g) { const r = g.querySelector('.dolum'); if (r) r.style.strokeDasharray = `0.5 ${r.dataset.c}`; const y = g.querySelector('.yan'); if (y) y.setAttribute('height', 0); }
+          if (g) { const r = g.querySelector('.dolum'); if (r) r.style.strokeDasharray = `0.5 ${r.dataset.c}`; }
         },
         depo: o => { yaz(o); $('#hudDurak').textContent = 'Depoda boşaltma'; },
         bitti: () => { A.anim = null; $('#hudDurak').textContent = 'Tur tamamlandı'; setTimeout(() => { if (!A.anim) { durdurAnim(); haritaCiz(); } son(); }, 1600); }
@@ -321,8 +329,7 @@
         const g = t.gercek;
         let s = t.seviye + M.lognormal(R, g.hiz * A.K.hizCarpan * t.profil[dow], g.cv * A.K.cvCarpan);
         if (s > t.kap) { tasan.add(t.id); s = t.kap; }
-        const y = Math.min(t.yanKap, (t.yanSeviye || 0) + (R() < t.yanOlay ? 1 + 3 * R() : 0));
-        return Object.assign({}, t, { seviye: s, yanSeviye: y, gun: t.gun + 1 });
+        return Object.assign({}, t, { seviye: s, gun: t.gun + 1 });
       });
     }
     A.d.noktalar = nok; A.d.dow = (A.d.dow + adim) % 7; A.d.tarih = gunEkle(A.d.tarih, adim); A.d.gun += adim;
@@ -429,14 +436,14 @@
       { ad: 'Araç-km / 1.000 L', a: 'km1000', d: 1, b: 'km', hedef: '≥ %10 azalma · eşiğe ≥ %30', fark: true, ok: f => f.ort <= -0.1 && fk('km1000', 'esik').ort <= -0.3, yarim: f => f.ort < 0 },
       { ad: 'CO₂ / 1.000 L', a: 'co21000', d: 1, b: 'kg', hedef: '≥ %10 azalma · eşiğe ≥ %30', fark: true, ok: f => f.ort <= -0.1 && fk('co21000', 'esik').ort <= -0.3, yarim: f => f.ort < 0 },
       { ad: 'Birim maliyet', a: 'tlL', d: 2, b: '₺/L', hedef: '≥ %15 azalma', fark: true, ok: f => f.ort <= -0.15, yarim: f => f.ort < 0 },
-      { ad: 'Birim maliyet, taşan yağ dahil', a: 'tlLTasma', d: 2, b: '₺/L', hedef: 'takvimden düşük', fark: true, ok: f => f.ort < 0 },
-      { ad: 'Taşan yağ (kayıp)', a: 'tasmaL', d: 0, b: 'L' },
+      { ad: 'Birim maliyet, taşan sıvı dahil', a: 'tlLTasma', d: 2, b: '₺/L', hedef: 'takvimden düşük', fark: true, ok: f => f.ort < 0 },
+      { ad: 'Taşan sıvı (kayıp)', a: 'tasmaL', d: 0, b: 'L' },
       { ad: 'Gereksiz ziyaret (< %30 dolu)', a: 'gereksizOran', yz: true, hedef: '≤ %5', ok: () => ort('akilli', 'gereksizOran') <= 0.05 },
       { ad: 'Taşma (olay, dönem)', a: 'tasmaOlay', d: 2, b: '', hedef: '0', ok: () => ort('akilli', 'tasmaOlay') === 0, yarim: () => ort('akilli', 'tasmaOlay') < ort('takvim', 'tasmaOlay') },
       { ad: 'Zamanında toplama (≥ %85 → aynı gün)', a: 'zamanindaOran', yz: true, hedef: '≥ %95', ok: () => ort('akilli', 'zamanindaOran') >= 0.95 },
       { ad: 'Tanker doluluğu', a: 'doluluk', yz: true, hedef: '≥ %60', ok: () => ort('akilli', 'doluluk') >= 0.6, yarim: () => ort('akilli', 'doluluk') > ort('takvim', 'doluluk') },
       { ad: 'Sefer sayısı', a: 'sefer', d: 1, b: '' },
-      { ad: 'Toplanan yağ', a: 'litre', d: 0, b: 'L' },
+      { ad: 'Toplanan sıvı', a: 'litre', d: 0, b: 'L' },
       { ad: 'Toplam motorin', a: 'yakit', d: 0, b: 'L' },
       { ad: 'Toplam CO₂', a: 'co2', d: 0, b: 'kg' }
     ];
@@ -448,7 +455,7 @@
       const t = r.hedef ? `${tik(r.ok(r.fark ? fk(r.a) : null), r.yarim && r.yarim(r.fark ? fk(r.a) : null))} <span class="soluk" style="font-size:12px">${r.hedef}</span>` : '';
       h += `<tr><td>${r.ad}</td>${pol.map(p => `<td class="s" ${p.k === 'akilli' ? 'style="font-weight:650"' : ''}>${hucre(p.k)}</td>`).join('')}<td class="s">${f}</td><td>${t}</td></tr>`;
     }
-    h += `</tbody></table><div class="aciklama-notu">Hedefler formdaki "ölçülebilir başarı göstergeleri"; oranlar sabit takvime göre. Eşik yöntemine göre: motorin/1.000 L ${isaretli(fk('yakit1000', 'esik').ort, 1)}, km/1.000 L ${isaretli(fk('km1000', 'esik').ort, 1)}. "Taşan yağ dahil" birim maliyette taşan her litre ${fmt(A.sim.P.tasmaBedel ?? 18, 0)} ₺ kayıp sayılır (Ayarlar › Taşan yağın bedeli; varsayılan = yağın değeri).</div>`;
+    h += `</tbody></table><div class="aciklama-notu">Hedefler formdaki "ölçülebilir başarı göstergeleri"; oranlar sabit takvime göre. Eşik yöntemine göre: motorin/1.000 L ${isaretli(fk('yakit1000', 'esik').ort, 1)}, km/1.000 L ${isaretli(fk('km1000', 'esik').ort, 1)}. "Taşan sıvı dahil" birim maliyette taşan her litre ${fmt(A.sim.P.tasmaBedel ?? 18, 0)} ₺ kayıp sayılır (Ayarlar › Taşan sıvının bedeli; varsayılan = yağın değeri). Bütün noktalarda 200 L bidon; sabit takvimde hızlı dolan noktalar hafta dolmadan taşar.</div>`;
     $('#simTablo').innerHTML = h;
     // özet kartlar
     const fy = fk('yakit1000'), fkm = fk('km1000'), fe = fk('yakit1000', 'esik');
@@ -497,7 +504,7 @@
   const DUY = [
     { k: 'aciliyetMax', ad: 'Aciliyet çarpanı üst sınırı wₘₐₖₛ', v: [1, 2, 3, 4, 5, 6] },
     { k: 'kabulPay', ad: 'Kabul payı (λ = 18 ₺/L × pay)', v: [5, 10, 15, 20, 30] },
-    { k: 'azamiGun', ad: 'Azami bekleme (gün)', v: [7, 10, 14, 21] },
+    { k: 'azamiGun', ad: 'Azami bekleme (gün)', v: [14, 30, 60, 90, 120] },
     { k: 'esik', ad: 'Zorunlu doluluk eşiği (%)', v: [75, 80, 85, 90] },
     { k: 'riskTol', ad: 'Taşma riski toleransı (%)', v: [2, 5, 10, 20] },
     { k: 'minAday', ad: 'Aday olmak için en az doluluk (%)', v: [10, 20, 30, 40, 50] }
@@ -529,8 +536,9 @@
     const sat = AYAR.filter(a => !a.b).map(a => `<tr><td>${a.ad}</td><td class="s"><b>${deger(a, a.K ? A.K[a.k] : A.P[a.k])}</b></td><td class="soluk">${a.kay || 'senaryo'}</td></tr>`);
     sat.push(`<tr><td>λ (kabul edilebilir toplama maliyeti)</td><td class="s"><b>${fmt(M.lambdaTL(A.P), 2)} ₺/L</b></td><td class="soluk">yağ değeri × kabul payı</td></tr>`);
     sat.push(`<tr><td>CO₂ emisyon katsayısı</td><td class="s"><b>${fmt(A.P.ef, 2)} kg/L</b></td><td class="soluk">IPCC 2006; 0,84 kg/L</td></tr>`);
-    sat.push(`<tr><td>Depoda boşaltma · yan tank ek süresi</td><td class="s"><b>${A.P.depoDk} dk · ${A.P.yanDurakDk} dk</b></td><td class="soluk">tahmin</td></tr>`);
-    sat.push(`<tr><td>Yan tank · tanker bölmesi</td><td class="s"><b>20 L · ${A.P.bolmeL} L</b></td><td class="soluk">tahmin</td></tr>`);
+    sat.push(`<tr><td>Depoda boşaltma</td><td class="s"><b>${A.P.depoDk} dk</b></td><td class="soluk">tahmin</td></tr>`);
+    sat.push(`<tr><td>Bidon (her noktada bir)</td><td class="s"><b>${S.BIDON.hacim} L · ${S.BIDON.yukseklik} cm</b></td><td class="soluk">sistem tasarımı; 1 cm = ${fmt(S.BIDON.alan / 1000, 1)} L</td></tr>`);
+    sat.push(`<tr><td>Ölçüm ve veri aktarımı</td><td class="s"><b>30 dk</b></td><td class="soluk">ultrasonik + NB-IoT (sistem tasarımı)</td></tr>`);
     $('#paramTablo').innerHTML = `<table class="tablo"><thead><tr><th>Parametre</th><th class="s">Değer</th><th>Kaynak</th></tr></thead><tbody>${sat.join('')}</tbody></table>`;
   }
 
@@ -542,14 +550,15 @@
     if (g !== 'bugun') durdurAnim();
     if (g === 'algoritma') algoritmaCiz();
     if (g === 'sim') simCiz();
+    if (g === 'kapak' && window.Kapak) window.Kapak.ciz();
     window.scrollTo(0, 0);
     try { history.replaceState(null, '', location.pathname + location.search + '#' + g); } catch (e) { /* file:// */ }
   }
-  // adres: #bugun, #bugun/sakin, #algoritma, #sim (simülasyonu da çalıştırır), #model, #sunum ; ?tema=acik|koyu
+  // adres: #bugun, #bugun/sakin, #kapak, #algoritma, #sim (simülasyonu da çalıştırır), #model, #sunum ; ?tema=acik|koyu
   function adresUygula() {
     const [g, x] = decodeURIComponent(location.hash.slice(1)).split('/');
     if (x && S.SENARYOLAR.some(s => s.k === x) && x !== A.senaryo) { $('#senaryo').value = x; senaryoYukle(x); }
-    if (['bugun', 'algoritma', 'sim', 'model'].includes(g) && g !== A.gorunum) gorunum(g);
+    if (['bugun', 'kapak', 'algoritma', 'sim', 'model'].includes(g) && g !== A.gorunum) gorunum(g);
     if (g === 'sim' && !A.sim.liste) simKos();
     if (g === 'sunum') sunumAc();
   }
@@ -561,9 +570,9 @@
 
   /* ---------- sunum modu ---------- */
   const SUNUM = [
-    { m: 'Sabah 06.00 · 20 noktadan veri geldi', a: 'Her kapak modülü doğrulanmış yağ miktarını ve yan tankı bildirir. Halka rengi ana bidon doluluğudur.', s: 7500,
+    { m: 'Sabah 06.00 · 20 noktadan veri geldi', a: 'Her bidonun kapağındaki ultrasonik sensör sıvı seviyesini ölçer; NB-IoT ile 30 dakikada bir merkeze gönderir. Halka rengi doluluktur.', s: 7500,
       f: () => { gorunum('bugun'); senaryoYukle('ornek'); A.rotaGizli = true; haritaCiz(); } },
-    { m: 'Önce zorunlu noktalar', a: 'Dolu (≥ %85), yarına kadar taşma olasılığı yüksek, azami bekleme süresi dolmuş ya da yan tankı dolan noktalar bugün mutlaka alınır.', s: 8500,
+    { m: 'Önce zorunlu noktalar', a: () => `Dolu (≥ %${A.P.esik}), yarına kadar taşma olasılığı yüksek ya da ${A.P.azamiGun} gündür toplanmamış noktalar bugün mutlaka alınır.`, s: 8500,
       f: () => { A.rotaGizli = true; haritaCiz(); parla('#listeKart'); } },
     { m: 'Sonra yol üstündeki ekonomik noktalar', a: 'Litre başına ek maliyeti eşiğin altında kalan ve yakında dolacak noktalar eklenir; diğerleri bekler. Seçimi ALNS yapar.', s: 8500,
       f: () => { A.rotaGizli = false; haritaCiz(); parla('#seferKart'); } },

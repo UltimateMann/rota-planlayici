@@ -21,26 +21,25 @@
     { k: 'akilli', ad: 'Akıllı (önerilen)', kisa: 'Akıllı', not: 'Zorunlu + ekonomik noktalar, git/bekle, ALNS' }
   ];
 
-  // Ortak rastgele dolum dizisi: A[d][k] (L), Y[d][k] (uygunsuz döküm, L)
+  // Ortak rastgele dolum dizisi: A[d][k] (L, toplam sıvı)
   function birikimUret(noktalar, gunSay, tohum, dow0, ayar = {}) {
     const R = M.rastgele(tohum);
-    const carp = ayar.hizCarpan || 1, yc = ayar.yanCarpan || 1, cvc = ayar.cvCarpan ?? 1;
-    const A = [], Y = [];
+    const carp = ayar.hizCarpan || 1, cvc = ayar.cvCarpan ?? 1;
+    const A = [];
     for (let d = 0; d < gunSay; d++) {
       const dow = (dow0 + d) % 7;
       A.push(noktalar.map(t => M.lognormal(R, t.gercek.hiz * carp * t.profil[dow], t.gercek.cv * cvc)));
-      Y.push(noktalar.map(t => (R() < t.yanOlay * yc ? 1 + 3 * R() : 0)));
     }
-    return { A, Y };
+    return { A };
   }
 
-  // Başlangıç sabahı: her nokta 1–10 gün önce boşaltılmış (tohumlu)
+  // Başlangıç sabahı: her nokta, bidonun dolma süresinin %0–90'ı kadar gün önce boşaltılmış (tohumlu)
   function baslangicDurumu(taban, tohum, dow0) {
     const R = M.rastgele(tohum * 7919 + 13);
     return taban.map(t => {
-      const g = 1 + Math.floor(R() * 10);
+      const g = 1 + Math.floor(R() * 0.9 * t.kap / Math.max(0.5, t.gercek.hiz));
       let s = 0; for (let d = 1; d <= g; d++) s += M.lognormal(R, t.gercek.hiz * t.profil[(dow0 - d + 70) % 7], t.gercek.cv);
-      return Object.assign({}, t, { seviye: Math.min(t.kap, s), gun: g, yanSeviye: t.yanKap * 0.4 * R(), profil: t.profil.slice() });
+      return Object.assign({}, t, { seviye: Math.min(t.kap, s), gun: g, profil: t.profil.slice() });
     });
   }
 
@@ -71,8 +70,8 @@
     });
     const bol = bolgeler(sehir.konum, n, ayar.takvimBolge || 3);
     const gunluk = [];
-    const top = { km: 0, yakit: 0, co2: 0, maliyet: 0, yakitTL: 0, iscilikTL: 0, saat: 0, litre: 0, yanLitre: 0, sefer: 0, durak: 0,
-      gereksiz: 0, tasmaOlay: 0, tasmaL: 0, yanTasma: 0, esikSabah: 0, zamaninda: 0, vardiyaAsim: 0, planMs: 0, planSay: 0, seferGun: 0, gun: 0 };
+    const top = { km: 0, yakit: 0, co2: 0, maliyet: 0, yakitTL: 0, iscilikTL: 0, saat: 0, litre: 0, sefer: 0, durak: 0,
+      gereksiz: 0, tasmaOlay: 0, tasmaL: 0, esikSabah: 0, zamaninda: 0, vardiyaAsim: 0, planMs: 0, planSay: 0, seferGun: 0, gun: 0 };
     for (let d = 0; d < G; d++) {
       const dow = (dow0 + d) % 7, say = d >= isinma;
       const kayit = { d, dow, karar: dow === 6 ? 'pazar' : 'bekle', km: 0, yakit: 0, co2: 0, maliyet: 0, litre: 0, sefer: 0, durak: 0, tasma: 0, gereksiz: 0 };
@@ -83,7 +82,7 @@
         let seferler = [];
         const c = M.baglam(sehir.D, nok, P);
         if (politika === 'takvim') {
-          const ids = []; for (let i = 1; i <= n; i++) if (bol[i] === dow && (c.q[i] > 0.5 || c.y[i] > 0.5)) ids.push(i);
+          const ids = []; for (let i = 1; i <= n; i++) if (bol[i] === dow && c.q[i] > 0.5) ids.push(i);
           seferler = M.aciTarama(ids, c, sehir.konum).map(r => M.sonSira(M.yerelIyilestir(r, c), c));
           if (seferler.length) kayit.karar = 'git';
         } else if (politika === 'herkes') {
@@ -93,7 +92,7 @@
         } else if (politika === 'esik') {
           const ids = []; for (let i = 1; i <= n; i++) {
             const t = nok[i - 1];
-            if (t.seviye / t.kap >= (ayar.esikPol || 70) / 100 || (t.yanSeviye || 0) / t.yanKap >= P.yanEsik / 100) ids.push(i);
+            if (t.seviye / t.kap >= (ayar.esikPol || 70) / 100) ids.push(i);
           }
           if (ids.length) { seferler = M.tasarruf(ids, c).map(r => M.sonSira(r, c)); kayit.karar = 'git'; }
         } else {
@@ -110,13 +109,12 @@
         kayit.rotalar = seferler.map(r => r.slice());
         for (const r of seferler) for (const i of r) {
           const t = nok[i - 1];
-          const dol = t.seviye / t.kap, yd = (t.yanSeviye || 0) / t.yanKap;
-          if (dol < P.minAday / 100 && yd < 0.5) { kayit.gereksiz++; }
+          if (t.seviye / t.kap < P.minAday / 100) kayit.gereksiz++;
           if (say && esikteki.has(i)) top.zamaninda++;
-          t.seviye = 0; t.yanSeviye = 0; t.gun = 0;
+          t.seviye = 0; t.gun = 0;
         }
         if (say) {
-          for (const k of ['km', 'yakit', 'co2', 'maliyet', 'yakitTL', 'iscilikTL', 'saat', 'litre', 'yanLitre', 'sefer', 'durak']) top[k] += oz[k];
+          for (const k of ['km', 'yakit', 'co2', 'maliyet', 'yakitTL', 'iscilikTL', 'saat', 'litre', 'sefer', 'durak']) top[k] += oz[k];
           top.gereksiz += kayit.gereksiz;
           if (oz.saat > P.vardiya) top.vardiyaAsim++;
           if (oz.sefer) top.seferGun++;
@@ -129,8 +127,6 @@
         const once = t.seviye;
         t.seviye += inc;
         if (t.seviye > t.kap) { if (say) { top.tasmaOlay++; top.tasmaL += t.seviye - t.kap; } kayit.tasma++; t.seviye = t.kap; }
-        t.yanSeviye = (t.yanSeviye || 0) + birikim.Y[d][k];
-        if (t.yanSeviye > t.yanKap) { if (say) top.yanTasma++; t.yanSeviye = t.yanKap; }
         t.gun += 1;
         // sensör gözlemi → tahmin güncelle (taşma olduysa gözlem kesik, kullanılmaz)
         const f = t.profil[dow];

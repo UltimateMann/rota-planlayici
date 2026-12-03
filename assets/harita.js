@@ -85,7 +85,7 @@
     return { svg, sehir, g, ayar };
   }
 
-  // noktalar: [{i, dol, yanDol, durum:'zorunlu'|'rota'|'bekle', sefer, sira, ad}]
+  // noktalar: [{i, dol, sensor:'normal'|'uyari'|'batarya', durum:'zorunlu'|'rota'|'bekle', sefer, sira, ad}]
   function noktalariCiz(h, veri, secili, olay = {}) {
     const G = h.g.nokta; while (G.firstChild) G.removeChild(G.firstChild);
     const C = 2 * Math.PI * 15;
@@ -106,17 +106,17 @@
         el('circle', { cx: -15, cy: -15, r: 7.5, stil: 'fill:#e34948;stroke:var(--yuzey);stroke-width:1.6' }, g);
         el('text', { x: -15, y: -11.3, 'text-anchor': 'middle', 'font-size': 10.5, 'font-weight': 800, stil: 'fill:#fff', metin: '!' }, g);
       }
-      if (v.yanDol >= 0.3) {
-        const yr = v.yanDol >= 0.8 ? '#e34948' : '#6250d6';
-        el('rect', { x: 12, y: -24, width: 10, height: 14, rx: 2.5, stil: 'fill:var(--yuzey);stroke:var(--murekkep2);stroke-width:1.2' }, g);
-        el('rect', { x: 13.5, y: -11.5 - 11 * v.yanDol, width: 7, height: 11 * v.yanDol, rx: 1.2, class: 'yan', stil: `fill:${yr}` }, g);
+      if (v.sensor && v.sensor !== 'normal') {
+        // kapak modülü uyarısı (sensör arızası / düşük batarya): sarı üçgen
+        el('path', { d: 'M16 -25 L24.5 -10.5 L7.5 -10.5 Z', stil: 'fill:#eda100;stroke:var(--yuzey);stroke-width:1.6;stroke-linejoin:round' }, g);
+        el('text', { x: 16, y: -12.6, 'text-anchor': 'middle', 'font-size': 9.5, 'font-weight': 800, stil: 'fill:#fff', metin: '!' }, g);
       }
       if (tr && v.sira) {
         el('circle', { cx: 16, cy: 15, r: 8.5, stil: `fill:${tr};stroke:var(--yuzey);stroke-width:1.6` }, g);
         el('text', { x: 16, y: 18.6, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 750, stil: 'fill:#fff', metin: v.sira }, g);
       }
       g.addEventListener('click', () => olay.sec && olay.sec(v.i));
-      g.addEventListener('mousemove', ev => kok.Grafik.ipucu(`<b>${v.i} · ${v.ad}</b><br>Ana bidon %${fmt(v.dol * 100)} · yan tank %${fmt(v.yanDol * 100)}<br>${v.ozet || ''}`, ev.clientX, ev.clientY));
+      g.addEventListener('mousemove', ev => kok.Grafik.ipucu(`<b>${v.i} · ${v.ad}</b><br>Doluluk %${fmt(v.dol * 100)}${v.sensor === 'uyari' ? ' · <span style="color:#eda100">sensör uyarısı</span>' : v.sensor === 'batarya' ? ' · <span style="color:#eda100">düşük batarya</span>' : ''}<br>${v.ozet || ''}`, ev.clientX, ev.clientY));
       g.addEventListener('mouseleave', () => kok.Grafik.ipucu(null));
     }
   }

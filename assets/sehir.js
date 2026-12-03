@@ -154,19 +154,31 @@
   }
 
   /* ---------- Toplama noktaları ---------- */
-  // Nokta tipleri: günlük dolum (L/gün), değişkenlik katsayısı, haftanın günü profili (Pzt…Paz, ortalama 1),
-  // uygunsuz döküm olayı sıklığı (olay/gün; olay başına 1–4 L). Hepsi tahmin; pilotta ölçülecek.
+  // Nokta tipleri: günlük dolum (L/gün, toplam sıvı), değişkenlik katsayısı, haftanın günü profili (Pzt…Paz, ortalama 1).
+  // Hepsi tahmin; pilotta ölçülecek.
   const TIPLER = {
-    restoran: { ad: 'Restoran', hiz: [18, 40], cv: 0.35, profil: [0.85, 0.9, 0.95, 1.0, 1.15, 1.25, 0.9], kaplar: [200, 300, 400, 500], yanOlay: 0.06, ikon: 'R' },
-    otel: { ad: 'Otel', hiz: [15, 32], cv: 0.25, profil: [0.9, 0.9, 0.95, 1.0, 1.1, 1.15, 1.0], kaplar: [300, 400, 500], yanOlay: 0.05, ikon: 'O' },
-    site: { ad: 'Site', hiz: [4, 10], cv: 0.45, profil: [0.9, 0.9, 0.9, 0.95, 1.0, 1.2, 1.15], kaplar: [100, 150, 200], yanOlay: 0.18, ikon: 'S' },
-    okul: { ad: 'Okul yemekhanesi', hiz: [11, 22], cv: 0.2, profil: [1.4, 1.4, 1.4, 1.4, 1.4, 0, 0], kaplar: [150, 200, 300], yanOlay: 0.08, ikon: 'Y' },
-    hastane: { ad: 'Hastane', hiz: [10, 20], cv: 0.15, profil: [1, 1, 1, 1, 1, 1, 1], kaplar: [200, 300], yanOlay: 0.04, ikon: 'H' },
-    muhtar: { ad: 'Muhtarlık (ev)', hiz: [2, 5], cv: 0.6, profil: [0.8, 0.8, 0.9, 0.9, 1.0, 1.3, 1.3], kaplar: [100, 150], yanOlay: 0.22, ikon: 'M' }
+    restoran: { ad: 'Restoran', hiz: [18, 40], cv: 0.35, profil: [0.85, 0.9, 0.95, 1.0, 1.15, 1.25, 0.9], ikon: 'R' },
+    otel: { ad: 'Otel', hiz: [15, 32], cv: 0.25, profil: [0.9, 0.9, 0.95, 1.0, 1.1, 1.15, 1.0], ikon: 'O' },
+    site: { ad: 'Site', hiz: [4, 10], cv: 0.45, profil: [0.9, 0.9, 0.9, 0.95, 1.0, 1.2, 1.15], ikon: 'S' },
+    okul: { ad: 'Okul yemekhanesi', hiz: [11, 22], cv: 0.2, profil: [1.4, 1.4, 1.4, 1.4, 1.4, 0, 0], ikon: 'Y' },
+    hastane: { ad: 'Hastane', hiz: [10, 20], cv: 0.15, profil: [1, 1, 1, 1, 1, 1, 1], ikon: 'H' },
+    muhtar: { ad: 'Muhtarlık (ev)', hiz: [2, 5], cv: 0.6, profil: [0.8, 0.8, 0.9, 0.9, 1.0, 1.3, 1.3], ikon: 'M' }
   };
   const DAGILIM = ['restoran', 'restoran', 'restoran', 'restoran', 'restoran', 'restoran', 'otel', 'otel', 'otel',
     'site', 'site', 'site', 'site', 'okul', 'okul', 'okul', 'hastane', 'hastane', 'muhtar', 'muhtar'];
-  const YAN_KAP = 20;   // yan tank (L, tahmin)
+  // Bidon ve kapak modülü (sistem tasarımı, 2026-12-03): her noktada bir 200 L HDPE bidon; kapakta ultrasonik sensör
+  // (DFRobot SEN0754) + ESP32 + SIM7020E NB-IoT. Sensör toplam sıvıyı ölçer (yağ + su); ayrım geri kazanım tesisinde.
+  const BIDON = {
+    hacim: 200,          // Vmax (L)
+    yukseklik: 80,       // etkin depolama yüksekliği (cm) → 1 cm = 2,5 L
+    bosluk: 15,          // sensör ile azami sıvı seviyesi arası (cm; köpüklü yüzeyde kör bölge 8–11 cm)
+    get alan() { return this.hacim * 1000 / this.yukseklik; },          // taban alanı (cm²) = π·D²/4
+    get cap() { return Math.sqrt(4 * this.alan / Math.PI); },             // iç çap D (cm) ≈ 56,4
+    get H() { return this.yukseklik + this.bosluk; }                      // sensör → taban (cm) = 95
+  };
+  // ultrasonik ölçüm ↔ hacim: h = H − d,  V = (π·D²/4)·h,  doluluk = V / Vmax
+  const mesafedenHacim = d => Math.max(0, Math.min(BIDON.hacim, BIDON.alan * (BIDON.H - d) / 1000));
+  const hacimdenMesafe = V => BIDON.H - V * 1000 / BIDON.alan;
 
   function noktalarUret(sehir, tohum = 7) {
     const R = M.rastgele(tohum);
@@ -179,23 +191,25 @@
       const mah = sehir.mahalle[sehir.bolge(p.x, p.y)].ad;
       const anahtar = T.ad + mah; sayac[anahtar] = (sayac[anahtar] || 0) + 1;
       const hiz = T.hiz[0] + (T.hiz[1] - T.hiz[0]) * R();
-      const hedefKap = hiz * (9 + 5 * R());
-      const kap = T.kaplar.reduce((a, b) => Math.abs(b - hedefKap) < Math.abs(a - hedefKap) ? b : a);
-      const yanHiz = T.yanOlay * 2.5;
+      R();                                            // (v2.1'deki kapasite seçimi; rastgele dizi aynı kalsın diye tüketilir)
+      const kap = BIDON.hacim;
+      // kapak modülü durumu (yalnız gösterim): batarya, NB-IoT sinyali (RSRP), son ölçümün 06.00'dan kaç dk önce geldiği
+      const Rs = M.rastgele(tohum * 131 + k * 17 + 3);
+      const modul = { batarya: Math.round(45 + 50 * Rs()), rsrp: Math.round(-112 + 30 * Rs()), olcumDk: Math.floor(30 * Rs()), durum: 'normal' };
       return {
         id: k + 1, tip: tk, tipAd: T.ad, ikon: T.ikon, mahalle: mah, ad: `${T.ad} · ${mah}${sayac[anahtar] > 1 ? ' ' + sayac[anahtar] : ''}`,
         kap, seviye: 0, gun: 0, profil: T.profil.slice(),
         hiz, hizSd: hiz * T.cv,                       // sistemin tahmini (ortalama, günlük std)
         tipOrt: (T.hiz[0] + T.hiz[1]) / 2,            // soğuk başlangıç için nokta tipi ortalaması
-        gercek: { hiz, cv: T.cv, yanOlay: T.yanOlay }, // simülasyondaki "doğa"
-        yanKap: YAN_KAP, yanSeviye: 0, yanHiz, yanSd: Math.sqrt(T.yanOlay * 7), yanOlay: T.yanOlay
+        gercek: { hiz, cv: T.cv },                    // simülasyondaki "doğa"
+        modul
       };
     });
   }
 
   /* ---------- Senaryolar (sabah durumu) ---------- */
   const SENARYOLAR = [
-    { k: 'ornek', ad: 'Örnek gün', not: 'Karışık doluluk; zorunlu ve ekonomik noktalar, yan tank uyarısı', tarih: '2026-12-03' },
+    { k: 'ornek', ad: 'Örnek gün', not: 'Karışık doluluk; zorunlu ve ekonomik noktalar, sensör uyarısı', tarih: '2026-12-03' },
     { k: 'sakin', ad: 'Sakin gün', not: 'Noktalar 2–4 gün önce boşaltıldı: sefer ekonomik mi?', tarih: '2026-12-07' },
     { k: 'yogun', ad: 'Bayram sonrası (yoğun)', not: 'Dolum %35 fazla; tanker kapasitesi yetmez, çok seferli rota', tarih: '2026-12-01' },
     { k: 'cumartesi', ad: 'Cumartesi', not: 'Yarın servis yok: 48 saatlik taşma riski devreye girer', tarih: '2026-12-05' },
@@ -208,28 +222,31 @@
     const R = M.rastgele(k === 'rastgele' ? (tohum || (Date.now() & 0xffff)) : ({ ornek: 31, sakin: 5, yogun: 77, cumartesi: 12 }[k] || 3));
     const dow = tarihDow(sc.tarih);
     const carp = k === 'yogun' ? 1.35 : 1;
-    const nok = taban.map(t => Object.assign({}, t, { profil: t.profil.slice(), gercek: Object.assign({}, t.gercek) }));
+    const nok = taban.map(t => Object.assign({}, t, { profil: t.profil.slice(), gercek: Object.assign({}, t.gercek), modul: Object.assign({}, t.modul) }));
     // geçmiş günlerin birikimi: son boşaltmadan bu yana g gün
     const doldur = (t, g) => {
-      let s = 0, y = t.yanSeviye || 0;
-      for (let d = 1; d <= g; d++) { s += M.lognormal(R, t.gercek.hiz * carp * t.profil[(dow - d + 70) % 7], t.gercek.cv); if (R() < t.yanOlay) y += 1 + 3 * R(); }
-      t.seviye = Math.min(t.kap, s); t.gun = g; t.yanSeviye = Math.min(t.yanKap, y);
+      let s = 0;
+      for (let d = 1; d <= g; d++) s += M.lognormal(R, t.gercek.hiz * carp * t.profil[(dow - d + 70) % 7], t.gercek.cv);
+      t.seviye = Math.min(t.kap, s); t.gun = g;
     };
-    nok.forEach(t => { t.yanSeviye = t.yanKap * R() * 0.45; });
-    if (k === 'sakin') nok.forEach(t => doldur(t, 2 + Math.floor(R() * 3)));
-    else if (k === 'yogun') nok.forEach(t => doldur(t, 6 + Math.floor(R() * 6)));
-    else nok.forEach(t => doldur(t, 2 + Math.floor(R() * 9)));
+    // g: bidonun dolma süresinin bir kesri kadar gün (hızlı dolan noktada az, yavaşta çok gün)
+    const kesir = (t, a, b) => Math.max(1, Math.round((a + (b - a) * R()) * t.kap / (t.gercek.hiz * carp)));
+    if (k === 'sakin') nok.forEach(t => doldur(t, kesir(t, 0.1, 0.4)));
+    else if (k === 'yogun') nok.forEach(t => doldur(t, kesir(t, 0.45, 0.95)));
+    else nok.forEach(t => doldur(t, kesir(t, 0.15, 0.8)));
     if (k === 'ornek') {
-      // hikâye: iki dolu nokta, bir taşma riski, bir azami bekleme, bir yan tank uyarısı
+      // hikâye: iki dolu nokta, bir taşma riski, bir azami bekleme (90 gün), bir sensör uyarısı, bir düşük batarya
       const byHiz = nok.slice().sort((a, b) => b.hiz / b.kap - a.hiz / a.kap);
       byHiz[0].seviye = 0.91 * byHiz[0].kap; byHiz[0].gun = 9;
       byHiz[1].seviye = byHiz[1].kap - 1.0 * byHiz[1].hiz; byHiz[1].gun = 8;
       const otel = nok.find(t => t.tip === 'otel' && t !== byHiz[0] && t !== byHiz[1]);
       if (otel) { otel.seviye = 0.87 * otel.kap; otel.gun = 10; }
       const muh = nok.find(t => t.tip === 'muhtar');
-      if (muh) { muh.gun = 15; muh.seviye = Math.min(muh.kap * 0.6, muh.hiz * 15); }
+      if (muh) { muh.gun = 92; muh.seviye = 0.52 * muh.kap; }
       const site = nok.find(t => t.tip === 'site');
-      if (site) { site.yanSeviye = 0.88 * site.yanKap; site.seviye = 0.34 * site.kap; site.gun = 5; }
+      if (site) { site.modul.durum = 'uyari'; site.modul.olcumDk = 150; site.modul.not = 'Son 5 ölçüm birbirini tutmuyor (köpük ya da kapakta yağ olabilir); son güvenilir ölçüm korunuyor'; }
+      const hst = nok.find(t => t.tip === 'hastane');
+      if (hst) { hst.modul.durum = 'batarya'; hst.modul.batarya = 12; hst.modul.not = 'Batarya %15\'in altında; merkeze uyarı gönderildi, bir sonraki ziyarette değiştirilmeli'; }
     }
     if (k === 'cumartesi') {
       const byHiz = nok.slice().sort((a, b) => b.hiz / b.kap - a.hiz / a.kap);
@@ -241,5 +258,5 @@
     return { noktalar: nok, dow, tarih: sc.tarih, senaryo: sc };
   }
 
-  return { W, H, KM, sehirUret, yol, TIPLER, noktalarUret, SENARYOLAR, senaryoKur, tarihDow, dijkstra };
+  return { W, H, KM, sehirUret, yol, TIPLER, BIDON, mesafedenHacim, hacimdenMesafe, noktalarUret, SENARYOLAR, senaryoKur, tarihDow, dijkstra };
 });

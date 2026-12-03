@@ -59,24 +59,21 @@
   // Form (B5 Yöntem) ve prototip değerleri; (tahmin) olanlar ekiple teyit edilmeli.
   const VARSAYILAN = {
     tankerL: 2000,      // tanker deposu (L)
-    bolmeL: 200,        // tankerdeki uygunsuz sıvı bölmesi (L, tahmin)
     bosTuketim: 35,     // boş tankerin tüketimi f₀ (L/100 km)
     yukCeza: 25,        // tam yükte ek tüketim α (%)
     motorin: 90,        // ₺/L (Kasım 2026)
     iscilik: 350,       // şoför + yardımcı (₺/saat)
     hiz: 25,            // şehir içi ortalama hız (km/sa)
     durakDk: 8,         // durak başına pompalama (dk)
-    yanDurakDk: 3,      // yan tank boşaltma ek süresi (dk)
     depoDk: 20,         // sefer sonunda depoda boşaltma (dk)
     yagDeger: 18,       // atık yağın değeri (₺/L, prototip varsayımı)
     tasmaBedel: 18,     // taşan her litrenin bedeli (₺/L): en az yağın değeri kadar kayıp; çevre zararı eklenebilir (yalnız değerlendirmede)
     kabulPay: 10,       // toplama maliyeti yağ değerinin en çok %'si → λ
-    azamiGun: 14,       // azami bekleme (gün, tahmin; prototipte 7)
+    azamiGun: 90,       // azami bekleme (gün): yağ bozulmadığı için 90 gün (ekip kararı, 2026-12-03; eski kural 7–10 gün)
     esik: 85,           // bu doluluktan sonra zorunlu (%)
     minSefer: 60,       // zorunlu nokta yoksa sefere çıkmak için en az tanker doluluğu (%)
     minAday: 30,        // bundan boş noktalar aday olmaz (%)
     riskTol: 10,        // bir sonraki fırsattan önce taşma olasılığı bu değeri geçerse zorunlu (%)
-    yanEsik: 80,        // yan tank bu doluluğu geçerse zorunlu (%)
     ef: 2.68,           // kg CO₂ / L motorin (IPCC 2006, 0,84 kg/L)
     vardiya: 8,         // vardiya süresi (saat; aşılırsa uyarı)
     ufukGun: 7,         // aciliyet ufku (gün): bu kadar gün içinde eşiğe ulaşacak noktanın değeri artar
@@ -92,18 +89,15 @@
   // Sefer maliyeti = Σ bacak + Σ durak süresi·c_i + depoda boşaltma.  (form: F = Σ d_ij f₀ (1 + α Q_ij/Q_maks))
   function baglam(D, noktalar, P) {
     const n = noktalar.length;
-    const q = new Float64Array(n + 1), y = new Float64Array(n + 1), w = new Float64Array(n + 1), dur = new Float64Array(n + 1);
-    for (let k = 0; k < n; k++) {
-      const t = noktalar[k];
-      q[k + 1] = kis(t.seviye, 0, t.kap);
-      y[k + 1] = kis(t.yanSeviye || 0, 0, t.yanKap || 0);
-      w[k + 1] = q[k + 1] + y[k + 1];                       // yakıtı etkileyen yük (yağ + uygunsuz sıvı)
-    }
+    // q: noktadaki toplam sıvı (ultrasonik sensör yağ + suyu birlikte ölçer; ayrım geri kazanım tesisinde). w: tankerin yükü = q
+    const q = new Float64Array(n + 1), dur = new Float64Array(n + 1);
+    for (let k = 0; k < n; k++) q[k + 1] = kis(noktalar[k].seviye, 0, noktalar[k].kap);
+    const w = q;
     const fk = P.bosTuketim / 100;
     const A = fk * P.motorin + P.iscilik / P.hiz;
     const B = fk * P.motorin * (P.yukCeza / 100) / P.tankerL;
-    for (let i = 1; i <= n; i++) dur[i] = P.iscilik * (P.durakDk + (y[i] > 0.5 ? P.yanDurakDk : 0)) / 60;
-    return { D, n, q, y, w, dur, A, B, fk, depoTL: P.iscilik * P.depoDk / 60, Q: P.tankerL, P };
+    for (let i = 1; i <= n; i++) dur[i] = P.iscilik * P.durakDk / 60;
+    return { D, n, q, w, dur, A, B, fk, depoTL: P.iscilik * P.depoDk / 60, Q: P.tankerL, P };
   }
 
   // hızlı maliyet (₺)
@@ -118,14 +112,14 @@
   // ayrıntılı değerlendirme (rapor için)
   function seferDegerlendir(r, c) {
     const D = c.D, P = c.P, a = P.yukCeza / 100;
-    let L = 0, o = 0, km = 0, yakit = 0, durDk = 0, litre = 0, yan = 0;
+    let L = 0, o = 0, km = 0, yakit = 0, durDk = 0, litre = 0;
     const bacak = [];
     for (const i of r) {
       const d = D[o][i];
       const f = d * c.fk * (1 + a * L / c.Q);
       km += d; yakit += f; bacak.push({ a: o, b: i, km: d, yuk: L, yakit: f });
-      L += c.w[i]; litre += c.q[i]; yan += c.y[i];
-      durDk += P.durakDk + (c.y[i] > 0.5 ? P.yanDurakDk : 0); o = i;
+      L += c.w[i]; litre += c.q[i];
+      durDk += P.durakDk; o = i;
     }
     if (r.length) {
       const d = D[o][0], f = d * c.fk * (1 + a * L / c.Q);
@@ -135,7 +129,7 @@
     const saat = km / P.hiz + durDk / 60;
     const yakitTL = yakit * P.motorin, iscilikTL = saat * P.iscilik;
     return { rota: r.slice(), km, yakit, co2: yakit * P.ef, saat, yakitTL, iscilikTL, maliyet: yakitTL + iscilikTL,
-      litre, yanLitre: yan, doluluk: litre / c.Q, bacak };
+      litre, doluluk: litre / c.Q, bacak };
   }
 
   function ozetle(seferler, c, odul) {
@@ -145,18 +139,18 @@
     let deger = 0; if (odul) for (const r of seferler) for (const i of r) deger += odul[i];
     return { seferler: s, sefer: s.length, durak: s.reduce((a, t) => a + t.rota.length, 0),
       km: top('km'), yakit: top('yakit'), co2: top('co2'), saat: top('saat'), yakitTL: top('yakitTL'), iscilikTL: top('iscilikTL'),
-      maliyet, litre, yanLitre: top('yanLitre'), doluluk: s.length ? litre / (s.length * c.Q) : 0,
+      maliyet, litre, doluluk: s.length ? litre / (s.length * c.Q) : 0,
       tlL: litre > 0 ? maliyet / litre : Infinity, amac: maliyet - deger };
   }
 
   // Sefere i noktasını p konumuna eklemenin maliyet farkı, O(1): önce seferHazirla ile ön toplamlar.
   function seferHazirla(r, c) {
     const n = r.length, L = new Float64Array(n + 1), S = new Float64Array(n + 1);
-    let qT = 0, yT = 0;
+    let qT = 0;
     for (let p = 1; p <= n; p++) L[p] = L[p - 1] + c.w[r[p - 1]];
     for (let p = n - 1; p >= 0; p--) S[p] = S[p + 1] + c.D[r[p]][p + 1 < n ? r[p + 1] : 0];
-    for (const i of r) { qT += c.q[i]; yT += c.y[i]; }
-    return { r, L, S, qT, yT };
+    for (const i of r) qT += c.q[i];
+    return { r, L, S, qT };
   }
   function eklemeFarki(h, p, i, c) {
     const r = h.r, n = r.length, D = c.D;
@@ -165,7 +159,7 @@
     return dd * (c.A + c.B * h.L[p]) + c.B * c.w[i] * (D[i][v] + h.S[p]) + c.dur[i];
   }
   const yeniSeferFarki = (i, c) => c.depoTL + c.D[0][i] * c.A + c.D[i][0] * (c.A + c.B * c.w[i]) + c.dur[i];
-  const sigar = (h, i, c) => h.qT + c.q[i] <= c.Q + 1e-9 && h.yT + c.y[i] <= c.P.bolmeL + 1e-9;
+  const sigar = (h, i, c) => h.qT + c.q[i] <= c.Q + 1e-9;
   // bütün seferlerde en iyi ekleme yeri (yeni sefer açmak da bir seçenek)
   function enIyiEkleme(hz, i, c, yeniSefer = true) {
     let en = null, ikinci = Infinity;
@@ -264,24 +258,20 @@
     const h = sonrakiFirsat(dow);
     return noktalar.map((t, k) => {
       const i = k + 1, kap = t.kap, sev = kis(t.seviye, 0, kap), dol = kap ? sev / kap : 0;
-      const yanDol = t.yanKap ? kis(t.yanSeviye || 0, 0, t.yanKap) / t.yanKap : 0;
       const risk = tasmaRiski(sev, kap, t.hiz, t.hizSd, h, t.profil, dow);
       const risk3 = tasmaRiski(sev, kap, t.hiz, t.hizSd, 3, t.profil, dow);
-      const yanRisk = tasmaRiski(t.yanSeviye || 0, t.yanKap || 0, t.yanHiz || 0, t.yanSd || 0, h, null, dow);
       const neden = [];
       if (sev > 0.5 && t.gun >= P.azamiGun) neden.push({ k: 'gun', m: `${t.gun} gündür toplanmadı (azami ${P.azamiGun} gün)` });
       if (dol >= P.esik / 100) neden.push({ k: 'dolu', m: `doluluk %${fmt(dol * 100)} ≥ %${P.esik}` });
       else if (risk >= P.riskTol / 100) neden.push({ k: 'risk', m: h === 1 ? `yarına kadar taşma olasılığı %${fmt(risk * 100)}` : `yarın servis yok; 48 saatte taşma olasılığı %${fmt(risk * 100)}` });
-      if (yanDol >= P.yanEsik / 100) neden.push({ k: 'yan', m: `yan tank %${fmt(yanDol * 100)} dolu` });
-      else if (yanRisk >= P.riskTol / 100) neden.push({ k: 'yan', m: `yan tank yakında dolacak (olasılık %${fmt(yanRisk * 100)})` });
       const T = t.hiz > 0 ? Math.max(0, (P.esik / 100 * kap - sev) / t.hiz) : Infinity;   // eşiğe kalan gün (beklenen)
       const aciliyet = 1 + ((P.aciliyetMax ?? 2) - 1) * kis((P.ufukGun - T) / P.ufukGun, 0, 1);  // 1 … aciliyetMax
       let tur;
-      if (sev <= 0.5 && (t.yanSeviye || 0) <= 0.5) tur = 'bos';
+      if (sev <= 0.5) tur = 'bos';
       else if (neden.length) tur = 'zorunlu';
       else if (dol * 100 >= P.minAday) tur = 'aday';
       else tur = 'bos';
-      return { i, tur, neden, dol, yanDol, risk, risk3, yanRisk, T, aciliyet, dolmaGun: t.hiz > 0 ? (kap - sev) / t.hiz : Infinity, h };
+      return { i, tur, neden, dol, risk, risk3, T, aciliyet, dolmaGun: t.hiz > 0 ? (kap - sev) / t.hiz : Infinity, h };
     });
   }
 
@@ -297,10 +287,10 @@
       if (g > enB) { enB = g; bas = (k + 1) % a.length; }
     }
     const sirali = a.slice(bas).concat(a.slice(0, bas)).map(x => x[0]);
-    const S = []; let cur = [], q = 0, y = 0;
+    const S = []; let cur = [], q = 0;
     for (const i of sirali) {
-      if (cur.length && (q + c.q[i] > c.Q + 1e-9 || y + c.y[i] > c.P.bolmeL + 1e-9)) { S.push(cur); cur = []; q = 0; y = 0; }
-      cur.push(i); q += c.q[i]; y += c.y[i];
+      if (cur.length && q + c.q[i] > c.Q + 1e-9) { S.push(cur); cur = []; q = 0; }
+      cur.push(i); q += c.q[i];
     }
     if (cur.length) S.push(cur);
     return S;
@@ -308,7 +298,7 @@
 
   // Klasik yöntem (formdaki karşılaştırma): bugün bütün dolu noktalara uğra.
   function cozKlasik(c, konum) {
-    const ids = []; for (let i = 1; i <= c.n; i++) if (c.q[i] > 0.5 || c.y[i] > 0.5) ids.push(i);
+    const ids = []; for (let i = 1; i <= c.n; i++) if (c.q[i] > 0.5) ids.push(i);
     return aciTarama(ids, c, konum).map(r => sonSira(yerelIyilestir(r, c), c));
   }
 
@@ -335,7 +325,7 @@
   // Clarke & Wright (1964) tasarruf algoritması; birleştirme yönü yüke bağlı gerçek maliyetle seçilir.
   function tasarruf(ids, c) {
     const D = c.D;
-    const R = ids.map(i => ({ l: [i], q: c.q[i], y: c.y[i], canli: true }));
+    const R = ids.map(i => ({ l: [i], q: c.q[i], canli: true }));
     const ait = new Map(); R.forEach((r, k) => ait.set(r.l[0], k));
     const s = [];
     for (let x = 0; x < ids.length; x++) for (let z = x + 1; z < ids.length; z++) {
@@ -347,7 +337,7 @@
       const ka = ait.get(a), kb = ait.get(b);
       if (ka === kb) continue;
       const ra = R[ka], rb = R[kb];
-      if (ra.q + rb.q > c.Q + 1e-9 || ra.y + rb.y > c.P.bolmeL + 1e-9) continue;
+      if (ra.q + rb.q > c.Q + 1e-9) continue;
       const aSon = ra.l[ra.l.length - 1] === a, aBas = ra.l[0] === a;
       const bBas = rb.l[0] === b, bSon = rb.l[rb.l.length - 1] === b;
       if (!(aSon || aBas) || !(bBas || bSon)) continue;          // iç noktalar birleştirilemez
@@ -355,7 +345,7 @@
       const B1 = bBas ? rb.l : rb.l.slice().reverse();
       const m1 = A1.concat(B1), m2 = m1.slice().reverse();
       ra.l = seferMaliyet(m1, c) <= seferMaliyet(m2, c) ? m1 : m2;
-      ra.q += rb.q; ra.y += rb.y; rb.canli = false;
+      ra.q += rb.q; rb.canli = false;
       for (const i of rb.l) ait.set(i, ka);
     }
     return R.filter(r => r.canli).map(r => yerelIyilestir(r.l, c));
@@ -626,7 +616,7 @@
   // beklenen dolumuyla, temel kuralla ileri simüle edilir. H günlük toplam ₺/L'si en düşük olan plan seçilir.
   function planUygula(noktalar, seferler) {
     const nok = noktalar.map(t => Object.assign({}, t));
-    for (const s of seferler) for (const i of (s.rota || s)) { const t = nok[i - 1]; t.seviye = 0; t.yanSeviye = 0; t.gun = 0; }
+    for (const s of seferler) for (const i of (s.rota || s)) { const t = nok[i - 1]; t.seviye = 0; t.gun = 0; }
     return nok;
   }
   function ileriBakisPlan(durum, P, ayar = {}) {
@@ -677,13 +667,12 @@
   // Noktaları d gün ilerlet (beklenen ya da örneklenen birikim). Pazar günleri servis yok.
   function ilerlet(noktalar, dow, gunSay, R) {
     return noktalar.map(t => {
-      let sev = t.seviye, yan = t.yanSeviye || 0;
+      let sev = t.seviye;
       for (let d = 0; d < gunSay; d++) {
         const f = t.profil ? t.profil[(dow + d) % 7] : 1, m = t.hiz * f;
         sev += R ? lognormal(R, m, t.hiz > 0 ? t.hizSd / t.hiz : 0) : m;
-        yan += R ? (R() < (t.yanOlay || 0) ? 1 + 3 * R() : 0) : (t.yanHiz || 0);
       }
-      return Object.assign({}, t, { seviye: Math.min(t.kap, sev), yanSeviye: Math.min(t.yanKap || 0, yan), gun: t.gun + gunSay });
+      return Object.assign({}, t, { seviye: Math.min(t.kap, sev), gun: t.gun + gunSay });
     });
   }
   // Bekle kararı verildiyse: hangi gün sefere çıkmak uygun olur? mc > 0 → Monte Carlo dağılımı.
