@@ -6,7 +6,7 @@
 <title>Rota Planlayıcı v2</title>
 <meta name="description" content="Akıllı Bitkisel Atık Yağ Toplama ve Dinamik Rota Optimizasyon Sistemi · karar ve rota motoru (YTÜ Çok Disiplinli Proje, Grup 2)">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Crect width='34' height='34' rx='9' fill='%231f3864'/%3E%3Cpath d='M17 6c-4 5.5-7 9-7 13a7 7 0 0 0 14 0c0-4-3-7.5-7-13z' fill='%23f5d27a'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="assets/stil.css?v=2.1.0">
+<link rel="stylesheet" href="assets/stil.css?v=2.2.0">
 </head>
 <body>
 <header class="ust">
@@ -16,6 +16,7 @@
   </div>
   <nav class="sekmeler" id="sekmeler">
     <button data-g="bugun" class="aktif">Bugün</button>
+    <button data-g="kapak">Kapak</button>
     <button data-g="algoritma">Algoritmalar</button>
     <button data-g="sim">30 gün</button>
     <button data-g="model">Model</button>
@@ -38,7 +39,7 @@
         <div class="lejant">
           <span><i style="background:#1baf7a"></i>&lt; %50</span><span><i style="background:#eda100"></i>%50–85</span><span><i style="background:#e34948"></i>≥ %85</span>
           <span><i style="background:#e34948;border-radius:50%;width:12px;height:12px;display:inline-grid;place-items:center;color:#fff;font-size:9px;font-weight:800;font-style:normal">!</i>zorunlu</span>
-          <span><i style="background:#6250d6;border-radius:2px;width:7px;height:11px"></i>yan tank</span>
+          <span><i style="background:#eda100;clip-path:polygon(50% 0,100% 100%,0 100%);width:12px;height:11px;border-radius:0"></i>kapak uyarısı</span>
         </div>
         <div class="sag">
           <button class="dugme kucuk" id="oynatBtn" title="Tanker turunu oynat"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Turu oynat</button>
@@ -66,6 +67,9 @@
     </aside>
     <div class="kart detay" id="detay"></div>
   </section>
+
+  <!-- ============ KAPAK MODÜLÜ ============ -->
+  <section class="gorunum model" id="v-kapak"><div class="ic"></div></section>
 
   <!-- ============ ALGORİTMALAR ============ -->
   <section class="gorunum" id="v-algoritma">
@@ -109,7 +113,7 @@
       <div class="izgara-2" style="margin-top:14px">
         <div class="kart p"><div class="bolum-bas"><h3>Kümülatif motorin (ilk rastgele ay)</h3><small>L · CO₂ = motorin × 2,68 kg/L</small></div><svg class="grafik" id="simYakit"></svg><div class="grafik-lejant" id="simLejant"></div></div>
         <div class="kart p"><div class="bolum-bas"><h3>Birim maliyet</h3><small>₺/L · çizgi: Monte Carlo P10–P90</small></div><svg class="grafik" id="simTL"></svg>
-          <div class="aciklama-notu" id="simTLNot">Birim maliyet = (motorin + işçilik) ÷ toplanan yağ. Akıllı yöntem daha az ama daha dolu sefer yaptığı için hem yakıt hem işçilik payı düşer.</div></div>
+          <div class="aciklama-notu" id="simTLNot">Birim maliyet = (motorin + işçilik) ÷ toplanan sıvı (yağ + su). Akıllı yöntem daha az ama daha dolu sefer yaptığı için hem yakıt hem işçilik payı düşer.</div></div>
       </div>
       <div class="kart p" style="margin-top:14px"><div class="bolum-bas"><h3>Sefer takvimi</h3><small>renk koyuluğu = tanker doluluğu · sayı = o günkü sefer · gri = pazar</small></div><div id="simSerit"></div></div>
       <div class="kart p" style="margin-top:14px">
@@ -136,7 +140,7 @@
       <div class="kart p">
         <div class="bolum-bas"><h3>Her sabah 06.00: karar akışı</h3></div>
         <div class="akis">
-          <div class="adim"><i>1</i><b>Ölçüm</b><span>Kapak modülü doğrulanmış yağı ve yan tankı bildirir</span></div>
+          <div class="adim"><i>1</i><b>Ölçüm</b><span>Kapaktaki ultrasonik sensör toplam sıvıyı ölçer; NB-IoT ile 30 dk'da bir</span></div>
           <div class="adim"><i>2</i><b>Dolum tahmini</b><span>Nokta başına L/gün ± belirsizlik, haftanın günü profili</span></div>
           <div class="adim"><i>3</i><b>Sınıflama</b><span>Zorunlu · aday · boş (taşma olasılığıyla)</span></div>
           <div class="adim"><i>4</i><b>Seçim ve seferler</b><span>Ödüllü rotalama: ALNS (başlangıç: açgözlü / Clarke-Wright)</span></div>
@@ -178,16 +182,17 @@
       </div>
       <div class="izgara-2" style="margin-top:14px">
         <div class="kart p">
-          <h3>Yan tank (uygunsuz sıvı)</h3>
-          <p>Kapak modülü uygunsuz dökümü üç yollu vanayla yan tanka yönlendirir. Yan tank (20 L, tahmin) uygunsuz döküm olaylarıyla dolar (olay başına 1–4 L; ev noktalarında daha sık). Yan tank %80'i geçerse ya da bir sonraki fırsattan önce dolma olasılığı yüksekse nokta zorunlu olur; toplayıcı aynı seferde boşaltır (+3 dk). Tankerde ayrı bir bölme (200 L, tahmin) varsayılır; ağırlığı yakıta katılır.</p>
+          <h3>Ölçüm: toplam sıvı (ultrasonik)</h3>
+          <div class="formul">h = H − d ,&nbsp;&nbsp; V = (π · D² / 4) · h ,&nbsp;&nbsp; Doluluk = V / V<sub>maks</sub></div>
+          <p>Her noktada bir <b>200 L</b> bidon (etkin yükseklik 80 cm, 1 cm = 2,5 L). Kapaktaki ultrasonik sensör yalnız <b>toplam sıvıyı</b> ölçer; yağ-su ayrımı geri kazanım tesisinde. Tanker kapasitesi toplam sıvıya göre hesaplanır. Yan tank, üç yollu vana ve doğrulama haznesi kaldırıldı. Azami bekleme <b>90 gün</b> (eski kural 7–10 gün). Ayrıntı: <a href="#kapak">Kapak</a> sekmesi.</p>
         </div>
         <div class="kart p">
           <h3>Sınırlamalar</h3>
           <ul>
             <li>Şehir temsilîdir; gerçek yol ağı (OpenStreetMap) form çıktısı Ç4'te.</li>
             <li>Yakıt modeli yükle doğrusal; eğim, trafik ve sürüş tarzı yok (pilotta CAN/OBD ile kalibre edilecek).</li>
-            <li>Tek tanker, tek vardiya; dolum dağılımları ve yan tank olayları varsayımdır.</li>
-            <li>Sensör ölçümü doğru kabul edildi (formdaki hedef ±%5).</li>
+            <li>Tek tanker, tek vardiya; dolum dağılımları varsayımdır.</li>
+            <li>Ultrasonik ölçüm doğru kabul edildi (teorik hata ≈ ±2 L; kalibrasyonla doğrulanacak). Toplanan litre toplam sıvıdır (yağ + su).</li>
           </ul>
         </div>
       </div>
@@ -230,11 +235,12 @@
   <div class="sure"><div id="sunumSure"></div></div>
 </div>
 
-<script src="assets/motor.js?v=2.1.0"></script>
-<script src="assets/sehir.js?v=2.1.0"></script>
-<script src="assets/simulasyon.js?v=2.1.0"></script>
-<script src="assets/grafik.js?v=2.1.0"></script>
-<script src="assets/harita.js?v=2.1.0"></script>
-<script src="assets/uygulama.js?v=2.1.0"></script>
+<script src="assets/motor.js?v=2.2.0"></script>
+<script src="assets/sehir.js?v=2.2.0"></script>
+<script src="assets/simulasyon.js?v=2.2.0"></script>
+<script src="assets/grafik.js?v=2.2.0"></script>
+<script src="assets/harita.js?v=2.2.0"></script>
+<script src="assets/kapak.js?v=2.2.0"></script>
+<script src="assets/uygulama.js?v=2.2.0"></script>
 </body>
 </html>

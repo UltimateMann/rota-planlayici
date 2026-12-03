@@ -1,5 +1,36 @@
 # Rota Planlayıcı v2 · algoritma notu (form ve sunum için)
 
+## v2.2 (2026-12-03): basit kapak, 200 L bidon, azami bekleme 90 gün
+
+**Değişen tasarım:** kapakta yalnız ultrasonik sensör (DFRobot SEN0754) + ESP32 + SIM7020E NB-IoT. Yan tank, üç yollu vana, ön hazne, kapasitif sensör, yük hücresi yok. Sensör **toplam sıvıyı** ölçer (yağ + su; ayrım geri kazanım tesisinde); tanker kapasitesi toplam sıvıya göre. Her noktada **bir 200 L bidon** (önceden 100–500 L arası). Azami bekleme **14 → 90 gün** (ekip kararı; eski kural 7–10 gün). Dijkstra, ALNS, Held-Karp, Monte Carlo, taşma olasılığı ve git/bekle kararı aynı. Programa **Kapak** sekmesi eklendi.
+
+Dolum hızları değişmedi (aynı rastgele dizi), yalnız kapasite 200 L oldu ve yan tank çıktı. Sayılar `node test/test.js` (test/sonuclar.json), 30 gün × 30 rastgele ay, sabit takvim 3 bölge:
+
+| Gösterge | Sabit takvim | Eşik %70 | **Akıllı** | Akıllı / takvim | v2.1'de |
+|---|---|---|---|---|---|
+| Motorin / 1.000 L | 14,7 L | 22,3 L | **12,8 L** | **−%12** (P10–P90: −%17 … −%6) | −%12 |
+| Araç-km / 1.000 L | 40,4 km | 62,3 km | **34,2 km** | **−%15** | −%15 |
+| Birim maliyet | 2,48 ₺/L | 3,46 ₺/L | **2,17 ₺/L** | −%12 | −%13 |
+| Birim maliyet, taşan sıvı dahil | 3,26 ₺/L | 3,48 ₺/L | **2,17 ₺/L** | **−%33** | −%13 |
+| Taşma (olay / ay) · taşan sıvı | 15,9 · 407 L | 0,80 · 11 L | **0,17 · 1 L** | | 0,80 → 0,13 |
+| Zamanında toplama | %54 | %100 | **%100** | | %72 → %100 |
+| Gereksiz ziyaret (< %30 dolu) | %24 | %0 | **%0** | | %7 → %0 |
+| Tanker doluluğu | %36 | %21 | **%64** | | %37 → %63 |
+| Ayda sefer · motorin · CO₂ | 13 · 138 L · 369 kg | 24 · 224 L · 600 kg | **7,3 · 120 L · 322 kg** | | |
+
+- **Yakıt kazancı aynı kaldı (−%12).** Değişen servis kalitesi: 200 L bidonla haftalık takvimde hızlı dolan restoran ve oteller hafta dolmadan taşıyor (ayda ≈ 16 olay, ≈ 400 L), yavaş dolan ev noktalarına ise boşken gidiliyor (%24 gereksiz ziyaret). Akıllı yöntemde ikisi de yok denecek kadar az.
+- Eşik %70 yöntemine göre motorin −%42 · 2 bölgeli takvime göre +%4 (berabere) · 6 bölgeye göre −%44.
+- Üç farklı şehirde (12 ay, motorin): −%11,5, −%0,4, −%1,0 (v2.1: −%14, −%7, −%0,4). Servis kalitesi kazancı her şehirde var.
+- **Azami bekleme duyarlılığı (akıllı, 12 ay, motorin / 1.000 L):** 14 gün 14,5 L · 30 gün 13,2 L · **90 gün 13,0 L**. 200 L bidonda ev noktaları 40–100 günde doluyor; 90 gün yalnız en yavaş noktaları etkiliyor.
+- ⚠ Aciliyet çarpanı üst sınırı: 200 L bidonla 2 (12,6 L) ile 4 (13,0 L) neredeyse aynı; varsayılan 4 bırakıldı, istenirse yeniden ayarlanabilir.
+- Örnek gün (tek gün): sistem 13 durak / 1 sefer, klasik 20 durak / 2 sefer; 1.000 L başına motorin −%28 (klasik bu kez iki sefer yapıyor). Tek gün yine yanıltıcı; 30 günlük sonuç kullanılmalı.
+
+**Forma / sunuma etkisi:** "−%12 motorin ve CO₂, −%15 km" aynen kullanılabilir. Değişmesi gerekenler: taşma "0,80 → 0,13" yerine "ayda ≈ 16 → 0,2" (200 L bidonla), zamanında toplama "%72" yerine "%54", gereksiz ziyaret "%7" yerine "%24"; yan tank, üç yollu vana ve "doğrulanmış yağ" geçen her yer; azami bekleme 90 gün.
+
+---
+
+## Önceki sürüm (v2.1, 2026-11-28/29): yan tanklı kapak, 100–500 L bidon, azami bekleme 14 gün
+
 _2026-11-28 (hedef sütunu 2026-11-29'da form v3'e göre güncellendi) · sayılar `node test/test.js` çıktısından (test/sonuclar.json). Şehir temsilî; sonuçlar simülasyondur, gerçek tasarruf pilotta ölçülecek._
 
 ## Bir cümlede
@@ -83,4 +114,4 @@ Neden −%25 çıkmıyor: klasik yöntem bütün yağı tek seferde alabildiğin
 
 ## Varsayımlar (tahmin; pilotta ölçülecek)
 
-Dolum hızları ve haftalık profiller nokta tipine göre · yan tank 20 L, olay başına 1–4 L · tankerde 200 L uygunsuz sıvı bölmesi · yağ değeri 18 ₺/L, kabul payı %10 (λ = 1,8 ₺/L) · azami bekleme 14 gün · taşma riski toleransı %10 · depoda boşaltma 20 dk · pazar servis yok.
+**v2.2:** dolum hızları ve haftalık profiller nokta tipine göre · her noktada 200 L bidon · yağ değeri 18 ₺/L, kabul payı %10 (λ = 1,8 ₺/L) · azami bekleme 90 gün · taşma riski toleransı %10 · depoda boşaltma 20 dk · pazar servis yok.

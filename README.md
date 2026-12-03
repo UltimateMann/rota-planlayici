@@ -12,7 +12,7 @@ Sıralama en az yakıt ve CO₂'ye göre yapılır (tanker doldukça ağırlaş�
 
 - **En kolay:** `index.html` dosyasına çift tıklayın. Kurulum ve internet gerekmez. Harita çevrimdışı SVG'dir, dış kütüphane yoktur.
 - **Yerel sunucu (isteğe bağlı):** bu klasörde `python -m http.server 8765` çalıştırıp tarayıcıda `http://localhost:8765` adresini açın.
-- **Doğrudan sekme bağlantıları:** `#bugun`, `#bugun/sakin`, `#algoritma/yogun`, `#sim` (simülasyonu kendisi başlatır), `#model`, `#sunum`. Tema için `?tema=acik` ya da `?tema=koyu` ekleyin.
+- **Doğrudan sekme bağlantıları:** `#bugun`, `#bugun/sakin`, `#kapak`, `#algoritma/yogun`, `#sim` (simülasyonu kendisi başlatır), `#model`, `#sunum`. Tema için `?tema=acik` ya da `?tema=koyu` ekleyin.
 - **Kısayollar:** `S` sunum modu · `←` `→` sunumda adım · `Boşluk` tanker turu · `Esc` kapat.
 - Ayarlar yalnız o tarayıcıda saklanır. "Varsayılan" düğmesi formdaki değerlere döndürür.
 
@@ -22,7 +22,8 @@ Statik bir sitedir. **Canlı adres (GitHub Pages):** https://ultimatemann.github
 
 | Sekme | Ne gösterir |
 |---|---|
-| **Bugün** | Harita, karar kartı (Sefere çık / Bugün bekle), sefer ve durak sırası, km · motorin · CO₂ · maliyet, "bugün herkese uğrasaydık" karşılaştırması, "Neden bu nokta?" açıklamaları. Noktaya tıklayınca: ana bidon ve yan tank, dolum tahmini, 14 günlük Monte Carlo yelpazesi, taşma olasılığı. "Turu oynat": tanker animasyonu, yük çubuğu ve canlı sayaçlar. "Planı uygula" ve "+1 gün": günler ilerler (pazar atlanır). |
+| **Bugün** | Harita, karar kartı (Sefere çık / Bugün bekle), sefer ve durak sırası, km · motorin · CO₂ · maliyet, "bugün herkese uğrasaydık" karşılaştırması, "Neden bu nokta?" açıklamaları. Noktaya tıklayınca: bidon doluluğu, ultrasonik ölçüm (d → h → V), batarya, NB-IoT sinyali, son ölçüm saati, dolum tahmini, 14 günlük Monte Carlo yelpazesi, taşma olasılığı. "Turu oynat": tanker animasyonu, yük çubuğu ve canlı sayaçlar. "Planı uygula" ve "+1 gün": günler ilerler (pazar atlanır). |
+| **Kapak** | Kapak modülü (sistem tasarımı 2026-12-03): seviyesi kaydırılabilen bidon kesiti, ölçümden hacme hesap (`h = H − d`, `V = π·D²/4·h`), veri akışı ve örnek mesaj, pil ömrü ve veri tahmini (tahmin), güç sistemi, pin bağlantıları, bileşen maliyetleri, kontrol listesi. |
 | **Algoritmalar** | Aynı sabah dört yöntem: klasik, açgözlü ekleme, Clarke-Wright tasarruf, ALNS. ALNS'nin yakınsama grafiği, operatör ağırlıkları, "en kısa sıra mı, en az yakıtlı sıra mı?" karşılaştırması. |
 | **30 gün** | Sabit takvim, doluluk eşiği %70 ve akıllı yöntem; aynı rastgele dolumla, 1–30 rastgele ay (Monte Carlo). Formdaki başarı göstergeleri tablosu (hedefle ✓/✗), kümülatif motorin, birim maliyet, sefer takvimi, duyarlılık analizi. |
 | **Model** | Karar akışı, formüller, parametreler, sınırlamalar, kaynaklar. |
@@ -30,11 +31,11 @@ Statik bir sitedir. **Canlı adres (GitHub Pages):** https://ultimatemann.github
 
 ## Model (formla aynı)
 
-- 20 toplama noktası + depo, temsilî şehir (14 × 9 km, yol ağı üzerinden Dijkstra mesafesi).
+- 20 toplama noktası + depo, temsilî şehir; **her noktada bir 200 L bidon** (etkin yükseklik 80 cm, 1 cm = 2,5 L). Kapakta yalnız ultrasonik sensör + NB-IoT; ölçülen **toplam sıvıdır** (yağ + su), tanker kapasitesi de buna göre (14 × 9 km, yol ağı üzerinden Dijkstra mesafesi).
 - Tanker 2.000 L · boş tüketim 35 L/100 km · tam yükte +%25 · motorin 90 ₺/L · işçilik 350 ₺/saat · 25 km/sa · durak 8 dk.
 - Yakıt `F = Σ d · f₀ · (1 + α · Q/Qmaks)`, CO₂ = motorin × 2,68 kg/L (IPCC 2006).
-- **Zorunlu nokta:** doluluk ≥ %85 · bir sonraki fırsata kadar taşma olasılığı ≥ %10 (cumartesi 48 saat) · azami bekleme (14 gün) · yan tank ≥ %80.
-- **Yan tank (yeni):** her noktada 20 L uygunsuz sıvı tankı (tahmin). Uygunsuz dökümler onu doldurur; doluluğu izlenir, gerekince nokta zorunlu olur, aynı seferde boşaltılır.
+- **Zorunlu nokta:** doluluk ≥ %85 · bir sonraki fırsata kadar taşma olasılığı ≥ %10 (cumartesi 48 saat) · azami bekleme **90 gün** (eski kural 7–10 gün; 2026-12-03).
+- **v2.2 (2026-12-03):** yan tank, üç yollu vana ve doğrulama haznesi kaldırıldı; kapak yalnız ultrasonik sensör + NB-IoT.
 - **Sefer kararı:** zorunlu nokta varsa git. Yoksa tanker ≥ %60 dolu ve maliyet ≤ λ (1,8 ₺/L) ise git, değilse bekle. Bekle kararında ilk uygun gün Monte Carlo ile tahmin edilir.
 
 ## Algoritmalar
@@ -61,10 +62,11 @@ assets/motor.js       karar ve rota motoru (tarayıcı + Node)
 assets/sehir.js       temsilî şehir, toplama noktaları, senaryolar
 assets/simulasyon.js  çok günlü simülasyon, Monte Carlo
 assets/harita.js      SVG harita, rotalar, tanker animasyonu
+assets/kapak.js       Kapak sekmesi: bidon kesiti, ölçüm hesabı, pil ömrü tahmini
 assets/grafik.js      küçük SVG grafik kitaplığı
 assets/uygulama.js    arayüz, sekmeler, sunum modu
 assets/stil.css       açık / koyu tema
-test/test.js          testler ve sonuç sayıları:  node test/test.js  (≈ 15 sn)
+test/test.js          testler ve sonuç sayıları:  node test/test.js  (≈ 1–2 dk)
 test/sonuclar.json    son test çıktısı
 ekran/                sunum için ekran görüntüleri (1920 px)
 ```
@@ -73,7 +75,7 @@ ekran/                sunum için ekran görüntüleri (1920 px)
 
 - Şehir temsilîdir; gerçek yol ağı (OpenStreetMap) formdaki Ç4 çıktısıdır.
 - Yakıt modeli yükle doğrusaldır; eğim, trafik ve sürüş tarzı yoktur (pilotta CAN/OBD ile kalibre edilecek).
-- Tek tanker, tek vardiya. Dolum dağılımları, yan tank olayları, yağ değeri ve azami bekleme süresi tahmindir.
+- Tek tanker, tek vardiya. Dolum dağılımları ve yağ değeri tahmindir. Pil ömrü hesabındaki akımlar tahmindir; gerçek aktif ve uyku akımları ölçülmeli.
 
 ## Kaynaklar
 
